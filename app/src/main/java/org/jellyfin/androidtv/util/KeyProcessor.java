@@ -133,6 +133,7 @@ public class KeyProcessor {
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_BUTTON_Y:
                 Timber.d("Menu for: %s", rowItem.getFullName(activity));
+                if (org.jellyfin.androidtv.ui.browsing.LibrarySorting.show(activity, activity.getCurrentFocus(), rowItem.getBaseItem())) return true;
 
                 //Create a contextual menu based on item
                 switch (rowItem.getBaseRowType()) {

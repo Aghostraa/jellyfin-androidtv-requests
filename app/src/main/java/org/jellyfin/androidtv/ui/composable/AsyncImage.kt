@@ -30,6 +30,7 @@ fun AsyncImage(
 	aspectRatio: Float = 1f,
 	blurHashResolution: Int = 32,
 	scaleType: ImageView.ScaleType? = null,
+	grayscale: Boolean = false,
 ) {
 	// Only the important properties are added to AsyncImageState
 	var state by remember { mutableStateOf<AsyncImageState?>(null) }
@@ -43,6 +44,7 @@ fun AsyncImage(
 			}
 		},
 		update = { view ->
+			view.colorFilter = if (grayscale) android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) }) else null
 			val compositionState = AsyncImageState(url, blurHash)
 			if (state != compositionState) {
 				state = compositionState

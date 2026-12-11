@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
+import org.jellyfin.androidtv.BuildConfig
 import org.jellyfin.androidtv.auth.model.AuthenticationStoreServer
 import org.jellyfin.androidtv.auth.model.AuthenticationStoreUser
 import org.jellyfin.sdk.model.serializer.UUIDSerializer
@@ -43,7 +44,19 @@ class AuthenticationStore(context: Context) {
 	}
 
 	private val store by lazy {
-		load().toMutableMap()
+		load().ifEmpty { configuredServers() }.toMutableMap()
+	}
+
+	private fun configuredServers(): Map<UUID, AuthenticationStoreServer> {
+		val id = runCatching { UUID.fromString(BuildConfig.REQUESTS_JELLYFIN_ID) }.getOrNull()
+			?: return emptyMap()
+		if (BuildConfig.REQUESTS_JELLYFIN_URL.isBlank()) return emptyMap()
+		return mapOf(id to AuthenticationStoreServer(
+			name = BuildConfig.REQUESTS_JELLYFIN_NAME.ifBlank { "Jellyfin" },
+			address = BuildConfig.REQUESTS_JELLYFIN_URL,
+			version = BuildConfig.REQUESTS_JELLYFIN_VERSION.ifBlank { null },
+			lastRefreshed = 0,
+		))
 	}
 
 	@OptIn(ExperimentalSerializationApi::class)

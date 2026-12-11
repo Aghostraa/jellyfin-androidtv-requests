@@ -19,6 +19,7 @@ data class JellyfinImage(
 	val blurHash: String?,
 	val aspectRatio: Float?,
 	val index: Int?,
+	val externalUrl: String? = null,
 )
 
 fun JellyfinImage.getUrl(
@@ -27,7 +28,7 @@ fun JellyfinImage.getUrl(
 	maxHeight: Int? = null,
 	fillWidth: Int? = null,
 	fillHeight: Int? = null,
-): String = when (source) {
+): String = externalUrl ?: when (source) {
 	JellyfinImageSource.USER -> api.imageApi.getUserImageUrl(
 		userId = item,
 		tag = tag,

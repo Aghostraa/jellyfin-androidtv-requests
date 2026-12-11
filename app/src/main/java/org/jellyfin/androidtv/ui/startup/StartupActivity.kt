@@ -4,8 +4,15 @@ import android.Manifest
 import android.app.SearchManager
 import android.content.Intent
 import android.os.Bundle
+import org.jellyfin.androidtv.ui.requests.ServerWake
+import org.jellyfin.androidtv.ui.requests.StartupWakeDialog
+import org.jellyfin.androidtv.ui.requests.StartupWakeStatus
+import org.jellyfin.androidtv.ui.requests.wakeBeforeSignIn
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.add
@@ -18,6 +25,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkManager
 import androidx.work.await
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -71,6 +80,9 @@ class StartupActivity : FragmentActivity() {
 	private val socketListener: SocketHandler by inject()
 
 	private lateinit var binding: ActivityStartupBinding
+	private var wakeStatus by mutableStateOf<StartupWakeStatus?>(null)
+	private var wakeJob: Job? = null
+	private var networkPermissionsGranted = false
 
 	private val networkPermissionsRequester = registerForActivityResult(
 		ActivityResultContracts.RequestMultiplePermissions()
@@ -95,6 +107,11 @@ class StartupActivity : FragmentActivity() {
 		binding.background.setContent { AppBackground() }
 		binding.screensaver.isVisible = false
 		setContentView(binding.root)
+		binding.serverWake.setContent {
+			wakeStatus?.let { status ->
+				StartupWakeDialog(status, { wakeServerBeforeLogin() }, { wakeServerBeforeLogin(sendPacket = false) }, ::dismissWake)
+			}
+		}
 
 		if (!intent.getBooleanExtra(EXTRA_HIDE_SPLASH, false)) showSplash()
 
@@ -104,11 +121,15 @@ class StartupActivity : FragmentActivity() {
 
 	override fun onResume() {
 		super.onResume()
+		if (networkPermissionsGranted) checkSleepingServer()
 
 		applyTheme()
 	}
 
-	private fun onPermissionsGranted() = sessionRepository.state
+	private fun onPermissionsGranted() {
+		networkPermissionsGranted = true
+		checkSleepingServer()
+		sessionRepository.state
 		.flowWithLifecycle(lifecycle, Lifecycle.State.RESUMED)
 		.filter { it == SessionRepositoryState.READY }
 		.map { sessionRepository.currentSession.value }
@@ -134,6 +155,60 @@ class StartupActivity : FragmentActivity() {
 				else showServerSelection()
 			}
 		}.launchIn(lifecycleScope)
+	}
+
+	private fun checkSleepingServer() {
+		if (!ServerWake.configured || !ServerWake.automatic(this) || wakeJob?.isActive == true || wakeStatus != null) return
+		wakeJob = lifecycleScope.launch {
+			if (!ServerWake.isOnline()) connectAfterWake(sendPacket = true)
+		}
+	}
+
+	/** Called by the startup toolbar; no Jellyfin user, session or bridge is required. */
+	fun wakeServerBeforeLogin(sendPacket: Boolean = true) {
+		wakeJob?.cancel()
+		wakeJob = lifecycleScope.launch { connectAfterWake(sendPacket) }
+	}
+
+	private suspend fun connectAfterWake(sendPacket: Boolean) {
+		binding.serverWake.isVisible = true
+		wakeStatus = StartupWakeStatus(if (sendPacket) "Sending a wake request over your home network…" else "Checking the server connection…", true)
+		try {
+			val connected = wakeBeforeSignIn(
+				sendWake = { if (sendPacket) ServerWake.send(applicationContext) },
+				serverAvailable = { ServerWake.isOnline() },
+				onWaiting = { wakeStatus = StartupWakeStatus("Waiting for Jellyfin to start… This can take a minute or two.", true) },
+				onConnected = {
+					wakeStatus = StartupWakeStatus("Server is online. Restoring your saved sign-in…", true)
+					sessionRepository.restoreSession(destroyOnly = false)
+					// With no saved user, refresh the user chooser rather than requiring an app restart.
+					if (sessionRepository.currentSession.value == null) {
+						val server = startupViewModel.getLastServer()
+						if (server != null) showServer(server.id) else showServerSelection()
+					}
+					wakeStatus = null
+					binding.serverWake.isVisible = false
+				},
+			)
+			if (!connected) wakeStatus = StartupWakeStatus("The server has not responded yet. Check that it has power and Ethernet connected, then try again.", false)
+		} catch (e: CancellationException) {
+			throw e
+		} catch (e: Exception) {
+			wakeStatus = StartupWakeStatus(e.message ?: "Could not send the wake request. Check the TV’s home network connection.", false)
+		}
+	}
+
+	private fun dismissWake() {
+		wakeJob?.cancel()
+		wakeStatus = null
+		binding.serverWake.isVisible = false
+	}
+
+	override fun onStop() {
+		// Leaving the app must not complete a delayed sign-in and bring it back to the foreground.
+		dismissWake()
+		super.onStop()
+	}
 
 	private suspend fun openNextActivity() {
 		val itemId = when {

@@ -12,6 +12,7 @@ object ItemRepository {
 		ItemFields.DATE_CREATED,
 		ItemFields.DISPLAY_PREFERENCES_ID,
 		ItemFields.GENRES,
+		ItemFields.TAGS,
 		ItemFields.ITEM_COUNTS,
 		ItemFields.MEDIA_SOURCE_COUNT,
 		ItemFields.MEDIA_SOURCES,
@@ -31,6 +32,7 @@ object ItemRepository {
 		ItemFields.CHILD_COUNT,
 		ItemFields.DATE_CREATED,
 		ItemFields.GENRES,
+		ItemFields.TAGS,
 		ItemFields.OVERVIEW,
 		ItemFields.PRIMARY_IMAGE_ASPECT_RATIO,
 	)

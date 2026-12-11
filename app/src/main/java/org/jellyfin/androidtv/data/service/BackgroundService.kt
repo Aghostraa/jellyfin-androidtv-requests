@@ -99,6 +99,13 @@ class BackgroundService(
 		loadBackgrounds(setOf(splashscreenUrl))
 	}
 
+	fun setCatalogBackdrop(url: String?) {
+		val behavior = userPreferences[UserPreferences.backdropBehavior]
+		if (url == null || behavior == BackdropBehavior.DISABLED) return clearBackgrounds()
+		_blurBackground.value = behavior == BackdropBehavior.BACKDROP_WITH_BLUR
+		loadBackgrounds(setOf(url))
+	}
+
 	private fun loadBackgrounds(backdropUrls: Set<String>) {
 		if (backdropUrls.isEmpty()) return clearBackgrounds()
 

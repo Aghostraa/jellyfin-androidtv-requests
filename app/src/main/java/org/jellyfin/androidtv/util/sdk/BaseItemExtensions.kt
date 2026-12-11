@@ -49,6 +49,7 @@ fun BaseItemDto.getDisplayName(context: Context): String {
 
 
 fun BaseItemDto?.canPlay() = this != null
+	&& !(type in listOf(BaseItemKind.MOVIE, BaseItemKind.EPISODE) && tags.orEmpty().contains("SwiftfinArchived"))
 	&& playAccess != PlayAccess.NONE
 	&& isPlaceHolder != true
 	&& (type != BaseItemKind.EPISODE || locationType != LocationType.VIRTUAL)

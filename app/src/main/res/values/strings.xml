@@ -699,4 +699,9 @@
     <string name="truehd">TrueHD</string>
     <string name="eac3_atmos">DD+ Atmos</string>
     <string name="truehd_atmos">TrueHD Atmos</string>
+    <string name="lbl_download_requests">Requests</string>
+    <string name="lbl_request_catalog_details">Explore title and cast</string>
+    <string name="lbl_request_subtitles">Find OpenSubtitles</string>
+    <string name="lbl_request_search_catalog">Search catalog</string>
+    <string name="lbl_server_power">Server</string>
 </resources>

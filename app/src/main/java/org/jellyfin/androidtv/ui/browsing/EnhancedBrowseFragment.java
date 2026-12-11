@@ -123,6 +123,10 @@ public class EnhancedBrowseFragment extends Fragment implements RowLoader, View.
         EnhancedDetailBrowseBinding binding = EnhancedDetailBrowseBinding.inflate(inflater, container, false);
 
         mTitle = binding.title;
+        if (mFolder != null && (itemType == BaseItemKind.MOVIE || itemType == BaseItemKind.SERIES)) {
+            binding.sortLibraryButton.setVisibility(View.VISIBLE);
+            binding.sortLibraryButton.setOnClickListener(v -> LibrarySorting.show(requireActivity(), v, mFolder));
+        }
         mInfoRow = binding.infoRow;
         mSummary = binding.summary;
 

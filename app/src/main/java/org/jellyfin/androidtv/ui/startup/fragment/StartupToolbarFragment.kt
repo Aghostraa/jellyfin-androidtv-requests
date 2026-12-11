@@ -11,6 +11,7 @@ import androidx.fragment.app.commit
 import androidx.fragment.app.replace
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.shared.toolbar.StartupToolbar
+import org.jellyfin.androidtv.ui.startup.StartupActivity
 
 class StartupToolbarFragment : Fragment() {
 	override fun onCreateView(
@@ -21,6 +22,7 @@ class StartupToolbarFragment : Fragment() {
 		setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
 		setContent {
 			StartupToolbar(
+				wakeServer = { (requireActivity() as StartupActivity).wakeServerBeforeLogin() },
 				openHelp = {
 					parentFragmentManager.commit {
 						addToBackStack(null)

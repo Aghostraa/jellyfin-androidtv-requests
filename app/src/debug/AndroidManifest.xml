@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="org.jellyfin.androidtv.ui.requests.RequestsPreviewActivity"
+            android:exported="true" android:theme="@style/Theme.Jellyfin" />
+    </application>
+</manifest>

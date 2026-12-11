@@ -243,7 +243,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
                 // if last playback event exists, and event time is greater than last sync or within 2 seconds of current time
                 // the third condition accounts for a situation where a sync (dataRefresh) coincides with the end of playback
-                if (lastPlaybackTime != null && (lastPlaybackTime.isAfter(mLastUpdated) || Instant.now().toEpochMilli() - lastPlaybackTime.toEpochMilli() < 2000) && mBaseItem.getType() != BaseItemKind.MUSIC_ARTIST) {
+                if (mBaseItem != null && lastPlaybackTime != null && (lastPlaybackTime.isAfter(mLastUpdated) || Instant.now().toEpochMilli() - lastPlaybackTime.toEpochMilli() < 2000) && mBaseItem.getType() != BaseItemKind.MUSIC_ARTIST) {
                     BaseItemDto lastPlayedItem = dataRefreshService.getValue().getLastPlayedItem();
                     if (mBaseItem.getType() == BaseItemKind.EPISODE && lastPlayedItem != null && !mBaseItem.getId().equals(lastPlayedItem.getId()) && lastPlayedItem.getType() == BaseItemKind.EPISODE) {
                         Timber.i("Re-loading after new episode playback");
@@ -488,6 +488,11 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
         if (!getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) return;
 
         mBaseItem = item;
+        if (item != null && !requireArguments().getBoolean("NativeOnly", false)
+                && (item.getType() == BaseItemKind.SERIES || item.getType() == BaseItemKind.SEASON || item.getType() == BaseItemKind.EPISODE)) {
+            navigationRepository.getValue().navigate(Destinations.INSTANCE.seriesDetails(null, item.getId().toString(), -1, -1), true);
+            return;
+        }
         backgroundService.getValue().setBackground(item);
         if (mBaseItem != null) {
             if (mChannelId != null) {
@@ -762,6 +767,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     TextUnderButton moreButton;
     TextUnderButton playButton = null;
     TextUnderButton trailerButton = null;
+    TextUnderButton downloadButton = null;
 
     private void addButtons(int buttonSize) {
         BaseItemDto baseItem = mBaseItem;
@@ -839,6 +845,20 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                 mDetailsOverviewRow.addAction(imix);
             }
         }
+
+        if (baseItem.getType() == BaseItemKind.MOVIE || baseItem.getType() == BaseItemKind.SERIES || baseItem.getType() == BaseItemKind.EPISODE) {
+            downloadButton = TextUnderButton.create(requireContext(), R.drawable.ic_download, buttonSize, 2,
+                    baseItem.getType() == BaseItemKind.MOVIE ? (org.jellyfin.androidtv.ui.requests.MovieCleanupClientKt.isArchivedMovie(baseItem) ? "Download & rewatch" : "Download") : "Next episode · download & watch",
+                    v -> org.jellyfin.androidtv.ui.requests.LibraryDownloadActionsKt.downloadLibraryItem(this, mBaseItem, false));
+            mDetailsOverviewRow.addAction(downloadButton);
+            if (baseItem.getType() != BaseItemKind.MOVIE) {
+                mDetailsOverviewRow.addAction(TextUnderButton.create(requireContext(), R.drawable.ic_download, buttonSize, 2,
+                        "Download next season", v -> org.jellyfin.androidtv.ui.requests.LibraryDownloadActionsKt.downloadLibraryItem(this, baseItem, true)));
+                mDetailsOverviewRow.addAction(TextUnderButton.create(requireContext(), R.drawable.ic_delete, buttonSize, 2,
+                        "Delete previous season", v -> org.jellyfin.androidtv.ui.requests.LibraryDownloadActionsKt.deletePreviousSeason(this, baseItem)));
+            }
+        }
+
         //Video versions button
         if (mBaseItem.getMediaSources() != null && mBaseItem.getMediaSources().size() > 1) {
             mVersionsButton = TextUnderButton.create(requireContext(), R.drawable.ic_guide, buttonSize, 0, getString(R.string.select_version), new View.OnClickListener() {
@@ -1149,7 +1169,9 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                 collapsedOptions++;
             }
         }
-        moreButton.setVisibility(collapsedOptions > 0 ? View.VISIBLE : View.GONE);
+        moreButton.setVisibility(collapsedOptions > 0 || mBaseItem.getType() == BaseItemKind.MOVIE
+                || mBaseItem.getType() == BaseItemKind.SERIES || mBaseItem.getType() == BaseItemKind.EPISODE
+                ? View.VISIBLE : View.GONE);
     }
 
     RecordPopup mRecordPopup;

@@ -14,6 +14,8 @@ import org.jellyfin.androidtv.data.repository.ItemMutationRepository
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.requests.MovieCleanupClient
+import org.jellyfin.androidtv.ui.requests.hasRequestActions
 import org.jellyfin.androidtv.util.TimeUtils
 import org.jellyfin.androidtv.util.apiclient.getSeriesOverview
 import org.jellyfin.androidtv.util.popupMenu
@@ -99,6 +101,17 @@ fun FullDetailsFragment.showDetailsMenu(
 	if (goToSeriesButton?.isVisible == false) {
 		item(getString(R.string.lbl_goto_series)) { gotoSeries() }
 	}
+
+	if (baseItemDto.hasRequestActions()) {
+		item(getString(R.string.lbl_request_catalog_details)) {
+			navigationRepository.value.navigate(Destinations.catalogDetails(libraryId = baseItemDto.id.toString()))
+		}
+	}
+	if (baseItemDto.type == BaseItemKind.MOVIE || baseItemDto.type == BaseItemKind.EPISODE) {
+		item(getString(R.string.lbl_request_subtitles)) {
+			navigationRepository.value.navigate(Destinations.requests("library-subtitles", baseItemDto.id.toString()))
+		}
+	}
 }.showIfNotEmpty()
 
 fun FullDetailsFragment.createFakeSeriesTimerBaseItemDto(timer: SeriesTimerInfoDto) = BaseItemDto(
@@ -135,11 +148,19 @@ fun FullDetailsFragment.togglePlayed() {
 			played = !(mBaseItem.userData?.played ?: false)
 		)
 		mBaseItem = mBaseItem.copyWithUserData(userData)
+		val cleanup by inject<MovieCleanupClient>()
+		if (mBaseItem.type == BaseItemKind.MOVIE && cleanup.isArchived(mBaseItem.id)) {
+			mBaseItem = mBaseItem.copy(tags = (mBaseItem.tags.orEmpty() + "SwiftfinArchived").distinct())
+			downloadButton?.setLabel("Download & rewatch")
+			playButton?.isVisible = false
+			mResumeButton?.isVisible = false
+		}
+
 		mWatchedToggleButton.isActivated = userData.played
 
 		// Adjust resume
 		mResumeButton?.apply {
-			isVisible = mBaseItem.canResume
+			isVisible = mBaseItem.canResume && !mBaseItem.tags.orEmpty().contains("SwiftfinArchived")
 		}
 
 		// Force lists to re-fetch

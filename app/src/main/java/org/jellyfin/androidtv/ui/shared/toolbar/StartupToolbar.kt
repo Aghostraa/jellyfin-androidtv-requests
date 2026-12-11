@@ -14,6 +14,9 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.Icon
+import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.base.button.Button
+import org.jellyfin.androidtv.ui.requests.ServerWake
 import org.jellyfin.androidtv.ui.base.button.IconButton
 import org.jellyfin.androidtv.ui.navigation.ProvideRouter
 import org.jellyfin.androidtv.ui.settings.Routes
@@ -23,13 +26,17 @@ import org.jellyfin.androidtv.ui.settings.routes
 
 @Composable
 fun StartupToolbar(
-	openHelp: () -> Unit
+	openHelp: () -> Unit,
+	wakeServer: () -> Unit,
 ) {
 	var settingsVisible by remember { mutableStateOf(false) }
 
 	Toolbar(
 		end = {
 			ToolbarButtons {
+				if (ServerWake.configured) {
+					Button(onClick = wakeServer) { Text("Wake server") }
+				}
 				IconButton(onClick = openHelp) {
 					Icon(
 						imageVector = ImageVector.vectorResource(R.drawable.ic_help),

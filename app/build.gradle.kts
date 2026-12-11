@@ -1,9 +1,19 @@
+import groovy.json.JsonOutput
+import java.util.Properties
+
 plugins {
 	alias(libs.plugins.aboutlibraries)
 	alias(libs.plugins.android.application)
 	alias(libs.plugins.kotlin.compose)
 	alias(libs.plugins.kotlin.serialization)
 }
+
+val privateBuildSettings = Properties().apply {
+	val config = rootProject.file(".signing/private-build.properties")
+	if (config.exists()) config.inputStream().use { load(it) }
+}
+
+val requestsApplicationId = "org.aghostraa.jellyfin.requests"
 
 android {
 	namespace = "org.jellyfin.androidtv"
@@ -14,9 +24,22 @@ android {
 		targetSdk = libs.versions.android.targetSdk.get().toInt()
 
 		// Release version
-		applicationId = namespace
-		versionName = project.getVersionName()
+		applicationId = requestsApplicationId
+		versionName = project.getVersionName("0.20.0-requests.10")
 		versionCode = getVersionCode(versionName!!)
+
+		mapOf(
+			"REQUESTS_JELLYFIN_URL" to "jellyfinUrl",
+			"REQUESTS_JELLYFIN_ID" to "jellyfinId",
+			"REQUESTS_JELLYFIN_NAME" to "jellyfinName",
+			"REQUESTS_JELLYFIN_VERSION" to "jellyfinVersion",
+			"REQUESTS_BRIDGE_URL" to "bridgeUrl",
+			"REQUESTS_BRIDGE_KEY" to "bridgeKey",
+			"REQUESTS_WAKE_MAC" to "wakeMac",
+			"REQUESTS_WAKE_BROADCAST" to "wakeBroadcast",
+		).forEach { (field, setting) ->
+			buildConfigField("String", field, JsonOutput.toJson(privateBuildSettings.getProperty(setting, "")))
+		}
 	}
 
 	buildFeatures {
@@ -58,12 +81,12 @@ android {
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
 
 			// Set package names used in various XML files
-			resValue("string", "app_id", namespace!!)
-			resValue("string", "app_search_suggest_authority", "${namespace}.content")
-			resValue("string", "app_search_suggest_intent_data", "content://${namespace}.content/intent")
+			resValue("string", "app_id", requestsApplicationId)
+			resValue("string", "app_search_suggest_authority", "${requestsApplicationId}.content")
+			resValue("string", "app_search_suggest_intent_data", "content://${requestsApplicationId}.content/intent")
 
 			// Set flavored application name
-			resValue("string", "app_name", "@string/app_name_release")
+			resValue("string", "app_name", "Jellyfin Requests")
 
 			buildConfigField("boolean", "DEVELOPMENT", "false")
 
@@ -75,12 +98,12 @@ android {
 			applicationIdSuffix = ".debug"
 
 			// Set package names used in various XML files
-			resValue("string", "app_id", namespace + applicationIdSuffix)
-			resValue("string", "app_search_suggest_authority", "${namespace + applicationIdSuffix}.content")
-			resValue("string", "app_search_suggest_intent_data", "content://${namespace + applicationIdSuffix}.content/intent")
+			resValue("string", "app_id", requestsApplicationId + applicationIdSuffix)
+			resValue("string", "app_search_suggest_authority", "${requestsApplicationId + applicationIdSuffix}.content")
+			resValue("string", "app_search_suggest_intent_data", "content://${requestsApplicationId + applicationIdSuffix}.content/intent")
 
 			// Set flavored application name
-			resValue("string", "app_name", "@string/app_name_debug")
+			resValue("string", "app_name", "Jellyfin Requests (Debug)")
 
 			buildConfigField("boolean", "DEVELOPMENT", (defaultConfig.versionCode!! < 100).toString())
 		}
@@ -97,7 +120,7 @@ android {
 	}
 }
 
-base.archivesName.set("jellyfin-androidtv-v${project.getVersionName()}")
+base.archivesName.set("jellyfin-androidtv-v${project.getVersionName("0.20.0-requests.10")}")
 
 tasks.register("versionTxt") {
 	val path = layout.buildDirectory.asFile.get().resolve("version.txt")

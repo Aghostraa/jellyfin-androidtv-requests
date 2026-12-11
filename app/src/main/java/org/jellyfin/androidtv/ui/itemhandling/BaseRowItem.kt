@@ -17,6 +17,7 @@ abstract class BaseRowItem protected constructor(
 	open val showCardInfoOverlay: Boolean = false
 	open val isFavorite: Boolean = false
 	open val isPlayed: Boolean = false
+	open val isUnavailable: Boolean = false
 
 	open fun getCardName(context: Context): String? = getFullName(context)
 

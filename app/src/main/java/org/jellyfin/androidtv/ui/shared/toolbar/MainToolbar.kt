@@ -49,6 +49,7 @@ enum class MainToolbarActiveButton {
 	User,
 	Home,
 	Search,
+	Requests,
 
 	None,
 }
@@ -151,11 +152,23 @@ private fun MainToolbar(
 						colors = if (activeButton == MainToolbarActiveButton.Search) activeButtonColors else ButtonDefaults.colors(),
 						content = { Text(stringResource(R.string.lbl_search)) }
 					)
+					Button(
+						onClick = {
+							if (activeButton != MainToolbarActiveButton.Requests) {
+								navigationRepository.navigate(Destinations.requests())
+							}
+						},
+						colors = if (activeButton == MainToolbarActiveButton.Requests) activeButtonColors else ButtonDefaults.colors(),
+						content = { Text(stringResource(R.string.lbl_download_requests)) },
+					)
 				}
 			}
 		},
 		end = {
 			ToolbarButtons {
+				Button(onClick = { navigationRepository.navigate(Destinations.requests("power")) }) {
+					Text(stringResource(R.string.lbl_server_power))
+				}
 				IconButton(
 					onClick = { settingsViewModel.show() },
 				) {

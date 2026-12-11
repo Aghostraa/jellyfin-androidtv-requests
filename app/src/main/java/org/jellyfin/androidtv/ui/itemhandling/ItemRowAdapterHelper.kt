@@ -237,12 +237,12 @@ fun ItemRowAdapter.retrieveUserViews(api: ApiClient, userViewsRepository: UserVi
 			val filteredItems = response.items
 				.filter { userViewsRepository.isSupported(it.collectionType) }
 
-			setItems(
-				items = filteredItems,
-				transform = { item, _ -> BaseItemDtoBaseRowItem(item, staticHeight = true) }
-			)
+			val directors = try {
+				org.jellyfin.androidtv.ui.requests.RequestLibrary(api).directors()
+			} catch (error: kotlinx.coroutines.CancellationException) { throw error
+			} catch (_: Exception) { emptyList() }
+			replaceAll(filteredItems.map { BaseItemDtoBaseRowItem(it, staticHeight = true) } + DirectorsLibraryRowItem(directors))
 
-			if (filteredItems.isEmpty()) removeRow()
 		}.fold(
 			onSuccess = { notifyRetrieveFinished() },
 			onFailure = { error -> notifyRetrieveFinished(error as? Exception) }
@@ -700,7 +700,7 @@ fun ItemRowAdapter.refreshItem(
 	currentBaseRowItem: BaseRowItem,
 	callback: () -> Unit = {}
 ) {
-	if (currentBaseRowItem !is BaseItemDtoBaseRowItem || currentBaseRowItem is AudioQueueBaseRowItem) return
+	if (currentBaseRowItem !is BaseItemDtoBaseRowItem || currentBaseRowItem is AudioQueueBaseRowItem || currentBaseRowItem is DirectorsLibraryRowItem) return
 	val currentBaseItem = currentBaseRowItem.baseItem ?: return
 
 	lifecycleOwner.lifecycleScope.launch {

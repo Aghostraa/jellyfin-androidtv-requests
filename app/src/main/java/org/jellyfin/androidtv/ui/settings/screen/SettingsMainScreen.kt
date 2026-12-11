@@ -10,6 +10,9 @@ import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.list.ListButton
 import org.jellyfin.androidtv.ui.base.list.ListSection
 import org.jellyfin.androidtv.ui.navigation.LocalRouter
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.navigation.Destinations
+import org.koin.compose.koinInject
 import org.jellyfin.androidtv.ui.navigation.focus.focusKey
 import org.jellyfin.androidtv.ui.settings.Routes
 import org.jellyfin.androidtv.ui.settings.composable.SettingsColumn
@@ -17,6 +20,7 @@ import org.jellyfin.androidtv.ui.settings.composable.SettingsColumn
 @Composable
 fun SettingsMainScreen() {
 	val router = LocalRouter.current
+	val navigation = koinInject<NavigationRepository>()
 
 	SettingsColumn {
 		item {
@@ -24,6 +28,15 @@ fun SettingsMainScreen() {
 				overlineContent = { Text(stringResource(R.string.app_name).uppercase()) },
 				headingContent = { Text(stringResource(R.string.settings)) },
 				captionContent = { Text(stringResource(R.string.settings_description)) },
+			)
+		}
+
+		item {
+			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
+				headingContent = { Text("Delete watched movie files") },
+				captionContent = { Text("Free server space and keep movie thumbnails. Movies only.") },
+				onClick = { navigation.navigate(Destinations.requests("cleanup")) },
 			)
 		}
 

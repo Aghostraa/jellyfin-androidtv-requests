@@ -70,6 +70,10 @@ public class ItemLauncher {
         switch (rowItem.getBaseRowType()) {
             case BaseItem:
                 BaseItemDto baseItem = rowItem.getBaseItem();
+                if (baseItem.getId().equals(DirectorsLibraryRowItem.ID)) {
+                    navigationRepository.getValue().navigate(Destinations.INSTANCE.requests("directors", null));
+                    return;
+                }
                 try {
                     Timber.i("Item selected: %s (%s)", baseItem.getName(), baseItem.getType().toString());
                 } catch (Exception e) {
@@ -136,6 +140,11 @@ public class ItemLauncher {
                         }
                         return;
 
+                }
+
+                if (org.jellyfin.androidtv.ui.requests.MovieCleanupClientKt.isArchivedMovie(baseItem)) {
+                    navigationRepository.getValue().navigate(Destinations.INSTANCE.itemDetails(baseItem.getId()));
+                    return;
                 }
 
                 // or generic handling

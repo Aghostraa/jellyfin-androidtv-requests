@@ -2,6 +2,7 @@ package org.jellyfin.androidtv.ui.browsing
 
 import android.content.Intent
 import android.os.Bundle
+import org.jellyfin.androidtv.ui.requests.ServerWake
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -26,6 +27,7 @@ import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.ProvideLocalInteractionTracker
 import org.jellyfin.androidtv.ui.composable.compat.AppNavigationHost
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
+import org.jellyfin.androidtv.ui.requests.SyncRequestHistory
 import org.jellyfin.androidtv.ui.screensaver.InAppScreensaver
 import org.jellyfin.androidtv.ui.settings.compat.MainActivitySettings
 import org.jellyfin.androidtv.ui.startup.StartupActivity
@@ -67,6 +69,7 @@ class MainActivity : FragmentActivity() {
 				ProvideLocalInteractionTracker(
 					interactionTracker = { interactionTrackerViewModel.notifyInteraction(false, userInitiated = true) }
 				) {
+					SyncRequestHistory(this@MainActivity)
 					AppBackground()
 					AppNavigationHost(
 						navigationRepository = navigationRepository,
@@ -80,6 +83,7 @@ class MainActivity : FragmentActivity() {
 
 	override fun onResume() {
 		super.onResume()
+		lifecycleScope.launch { ServerWake.onForeground(applicationContext) }
 
 		if (!validateAuthentication()) return
 

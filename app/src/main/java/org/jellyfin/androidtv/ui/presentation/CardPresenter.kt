@@ -6,6 +6,10 @@ import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import org.jellyfin.androidtv.ui.itemhandling.DirectorsLibraryRowItem
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,6 +122,11 @@ class CardPresenter(
 		}
 
 		fun bind(item: BaseRowItem) {
+			view.setOnLongClickListener {
+				val activity = view.context.getActivity() as? androidx.fragment.app.FragmentActivity
+				if (activity != null && org.jellyfin.androidtv.ui.browsing.LibrarySorting.show(activity, view, item.baseItem)) true
+				else activity?.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MENU)) ?: false
+			}
 			_item.value = item
 			_focused.value = view.isFocused
 		}
@@ -309,7 +318,19 @@ private fun CardViewHolderContent(
 	val card = @Composable {
 		ItemCard(
 			image = {
-				if (image != null) {
+				if (item is DirectorsLibraryRowItem) {
+					val api = koinInject<ApiClient>()
+					Box(Modifier.fillMaxSize().background(Tokens.Color.colorBluegrey900)) {
+						Row(Modifier.fillMaxSize()) {
+							item.portraits.forEach { portrait ->
+								AsyncImage(url = portrait.getUrl(api), aspectRatio = 2f / 3f,
+									modifier = Modifier.weight(1f).fillMaxSize(), scaleType = ImageView.ScaleType.CENTER_CROP)
+							}
+						}
+						Box(Modifier.fillMaxSize().background(Tokens.Color.colorBluegrey900.copy(alpha = .4f)))
+						Text("Directors", Modifier.align(Alignment.Center), color = Tokens.Color.colorWhite, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+					}
+				} else if (image != null) {
 					val api = koinInject<ApiClient>()
 					AsyncImage(
 						url = image.getUrl(
@@ -318,6 +339,7 @@ private fun CardViewHolderContent(
 							maxHeight = with(localDensity) { size.height.roundToPx() },
 						),
 						blurHash = image.blurHash,
+						grayscale = item.isUnavailable,
 						aspectRatio = aspectRatio,
 						scaleType = displayConfig.scaleType ?: ImageView.ScaleType.CENTER_CROP,
 						modifier = Modifier
