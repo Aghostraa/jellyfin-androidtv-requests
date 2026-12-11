@@ -99,3 +99,15 @@ Season actions include downloading the season, marking released episodes watched
 Validation: 27 Android request regression tests and 163 isolated backend tests passed. Read-only live checks confirmed Twin Peaks' chronological seasons/release years and full first-season episode metadata. The episode cleanup route rejected missing authentication. Verification triggered no downloads or user-file deletions. Physical TV UI validation is reserved for the owner; installation does not launch or navigate the app. Server rollback is retained in `state/requests10-series-backup` and image `swiftfin-requests:series10-before`.
 
 The signed `0.20.0-requests.10` release (version code `200010`) was installed in place on the TV over ADB. Its signing certificate matches requests.9. Final APK SHA-256: `d7e8fda9eb74ef06bf7b833efbcafa1b7bc6f8f56aff45a88c5f3afb807a1fc9`. No app launch, remote navigation, screenshots, or live cleanup were performed for this installation.
+
+## Automatic updates
+
+Release builds check the latest GitHub release of `Aghostraa/jellyfin-androidtv-requests` when the home screen opens (at most every 3 hours) and offer to install a newer version. **Later** hides that version for 24 hours. **Requests → Bridge settings → Check for app updates** checks immediately.
+
+To publish an update, bump `requestsVersion` in `app/build.gradle.kts` (for example `0.20.0-requests.12`) and push to `main`. The `Requests / Release` workflow runs the Requests tests, builds the APK signed with the existing key, verifies the certificate fingerprint and publishes release `v<version>` with the `jellyfin-requests.apk` asset. Pushes that do not change the version publish nothing.
+
+The workflow needs two repository secrets: `RELEASE_KEYSTORE_BASE64` (the base64 of `.signing/requests.p12`) and `RELEASE_KEYSTORE_PASSWORD`. Published APKs contain no private settings: the Jellyfin server and bridge connection saved on each TV are kept across updates. The first version with the updater (`requests.11`) must be installed manually once; Android asks to allow installs from this app the first time an update is installed.
+
+## HTTPS bridge
+
+From `requests.11` the bridge must be reached over HTTPS. Plain-HTTP tailnet addresses are rejected because `100.64.0.0/10` is also used by carrier networks, where the access key would travel in cleartext. Expose the bridge through Tailscale HTTPS on the server, then enter the `https://<machine>.<tailnet>.ts.net:<port>` address in **Bridge settings**; the saved access key is reused when moving from the old tailnet IP address to a `ts.net` HTTPS address.

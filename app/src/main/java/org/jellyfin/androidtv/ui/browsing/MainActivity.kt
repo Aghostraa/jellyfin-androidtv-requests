@@ -31,6 +31,7 @@ import org.jellyfin.androidtv.ui.requests.SyncRequestHistory
 import org.jellyfin.androidtv.ui.screensaver.InAppScreensaver
 import org.jellyfin.androidtv.ui.settings.compat.MainActivitySettings
 import org.jellyfin.androidtv.ui.startup.StartupActivity
+import org.jellyfin.androidtv.ui.update.AppUpdater
 import org.jellyfin.androidtv.util.applyTheme
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -90,6 +91,8 @@ class MainActivity : FragmentActivity() {
 		applyTheme()
 
 		interactionTrackerViewModel.activityPaused = false
+
+		AppUpdater.checkInBackground(this, lifecycleScope)
 	}
 
 	private fun validateAuthentication(): Boolean {

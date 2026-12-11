@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import org.jellyfin.androidtv.BuildConfig
+import org.jellyfin.androidtv.ui.update.AppUpdater
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
@@ -157,6 +160,10 @@ class RequestsFragment : Fragment() {
 			Modifier.padding(horizontal = 48.dp, vertical = 16.dp).widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 48.dp),
 			verticalArrangement = Arrangement.spacedBy(8.dp),
 		) {
+			Heading("App")
+			Action("Check for app updates · ${BuildConfig.VERSION_NAME}") {
+				AppUpdater.checkNow(requireActivity(), viewLifecycleOwner.lifecycleScope)
+			}
 			Heading("Download bridge")
 			Action("Delete watched movie files · keep thumbnails") { open("cleanup") }
 			Text("Server URL")
@@ -165,9 +172,9 @@ class RequestsFragment : Fragment() {
 			Entry(secret, { secret = it }, "Access key", password = true)
 			Action("Save and test connection", enabled = !action.busy) {
 				action.run {
-					val saved = if (secret.isBlank()) prefs.connection() else null
+					val reusable = secret.isBlank() && BridgeConnection.canReuseKey(prefs.read("address"), address)
 					val config = BridgeConnection.parse(address, secret.ifBlank {
-						if (saved != null && saved.url.toString().trimEnd('/') == address.trim().trimEnd('/')) saved.key else ""
+						if (reusable) prefs.savedKey().orEmpty() else ""
 					})
 					val bridge = BridgeClient(config)
 					val health = bridge.get<Health>("health")

@@ -15,6 +15,10 @@ val privateBuildSettings = Properties().apply {
 
 val requestsApplicationId = "org.aghostraa.jellyfin.requests"
 
+// Bump to publish an update: CI releases it on push to main and installed TVs offer the update.
+val requestsVersion = "0.20.0-requests.11"
+val updateRepository = "Aghostraa/jellyfin-androidtv-requests"
+
 android {
 	namespace = "org.jellyfin.androidtv"
 	compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -25,7 +29,7 @@ android {
 
 		// Release version
 		applicationId = requestsApplicationId
-		versionName = project.getVersionName("0.20.0-requests.10")
+		versionName = project.getVersionName(requestsVersion)
 		versionCode = getVersionCode(versionName!!)
 
 		mapOf(
@@ -40,6 +44,7 @@ android {
 		).forEach { (field, setting) ->
 			buildConfigField("String", field, JsonOutput.toJson(privateBuildSettings.getProperty(setting, "")))
 		}
+		buildConfigField("String", "UPDATE_REPOSITORY", JsonOutput.toJson(updateRepository))
 	}
 
 	buildFeatures {
@@ -120,7 +125,7 @@ android {
 	}
 }
 
-base.archivesName.set("jellyfin-androidtv-v${project.getVersionName("0.20.0-requests.10")}")
+base.archivesName.set("jellyfin-androidtv-v${project.getVersionName(requestsVersion)}")
 
 tasks.register("versionTxt") {
 	val path = layout.buildDirectory.asFile.get().resolve("version.txt")

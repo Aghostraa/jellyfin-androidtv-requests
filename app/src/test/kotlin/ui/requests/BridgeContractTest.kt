@@ -44,9 +44,21 @@ class BridgeContractTest : FunSpec({
 		(source.checkpoint == source.copy(episode = 5).checkpoint) shouldBe false
 	}
 
-	test("bridge cleartext is limited to the private tailnet address range") {
-		BridgeConnection.parse("http://100.64.10.20:8791", "test").url.host shouldBe "100.64.10.20"
+	test("bridge requires HTTPS") {
+		BridgeConnection.parse("https://server.example.ts.net:10000", "test").url.host shouldBe "server.example.ts.net"
+		runCatching { BridgeConnection.parse("http://100.64.10.20:8791", "test") }.isFailure shouldBe true
 		runCatching { BridgeConnection.parse("http://100.128.0.1:8791", "test") }.isFailure shouldBe true
 		runCatching { BridgeConnection.parse("https://example.test?secret=1", "test") }.isFailure shouldBe true
+	}
+
+	test("saved key is reused only for the same address or the tailnet HTTPS migration") {
+		val legacy = "http://100.64.10.20:8791/"
+		BridgeConnection.isLegacyTailnetAddress(legacy) shouldBe true
+		BridgeConnection.isLegacyTailnetAddress("https://100.64.10.20:8791/") shouldBe false
+		BridgeConnection.canReuseKey(legacy, "https://server.example.ts.net:10000") shouldBe true
+		BridgeConnection.canReuseKey(legacy, "https://attacker.example.com") shouldBe false
+		BridgeConnection.canReuseKey("https://server.example.ts.net:10000/", "https://server.example.ts.net:10000") shouldBe true
+		BridgeConnection.canReuseKey("https://server.example.ts.net:10000/", "https://other.example.ts.net") shouldBe false
+		BridgeConnection.canReuseKey(null, "https://server.example.ts.net:10000") shouldBe false
 	}
 })

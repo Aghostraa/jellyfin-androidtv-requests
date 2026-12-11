@@ -49,14 +49,30 @@ internal class BridgeConnection(val url: HttpUrl, val key: String) {
 			if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null ||
 				url.fragment != null || url.encodedPath != "/"
 			) throw BridgeFailure("Enter only the bridge address and port.")
-			val tailnetIp = url.host.split('.').let {
-				it.size == 4 && it[0] == "100" && (it[1].toIntOrNull() ?: -1) in 64..127 &&
-					it.drop(2).all { octet -> (octet.toIntOrNull() ?: -1) in 0..255 }
-			}
-			if (!url.isHttps && !tailnetIp) throw BridgeFailure("Use HTTPS or the bridge’s private Tailscale IP.")
+			if (!url.isHttps) throw BridgeFailure("The bridge must use HTTPS, for example https://server.tailnet.ts.net:10000.")
 			val secret = key.trim()
 			if (secret.isEmpty() || secret.any { it.code !in 33..126 }) throw BridgeFailure("Enter the bridge access key.")
 			return BridgeConnection(url, secret)
+		}
+
+		/** Saved plain-HTTP tailnet address from versions before HTTPS was required. */
+		fun isLegacyTailnetAddress(address: String?): Boolean {
+			val url = address?.trim()?.toHttpUrlOrNull() ?: return false
+			return !url.isHttps && url.host.split('.').let {
+				it.size == 4 && it[0] == "100" && (it[1].toIntOrNull() ?: -1) in 64..127 &&
+					it.drop(2).all { octet -> (octet.toIntOrNull() ?: -1) in 0..255 }
+			}
+		}
+
+		/**
+		 * A saved key may be reused without retyping it only for the same address, or when moving a legacy
+		 * plain-HTTP tailnet address to the HTTPS name of a Tailscale machine.
+		 */
+		fun canReuseKey(savedAddress: String?, address: String): Boolean {
+			val saved = savedAddress?.trim()?.trimEnd('/') ?: return false
+			if (saved == address.trim().trimEnd('/')) return true
+			val url = address.trim().toHttpUrlOrNull() ?: return false
+			return isLegacyTailnetAddress(saved) && url.isHttps && url.host.endsWith(".ts.net")
 		}
 	}
 }
@@ -148,15 +164,24 @@ internal class RequestPreferences(context: Context, private val scope: String) {
 			return@withContext configured
 		}
 		if (address == null || encrypted == null) return@withContext null
+		if (BridgeConnection.isLegacyTailnetAddress(address)) {
+			throw BridgeFailure("The bridge now requires HTTPS. Open Bridge settings and enter its https:// address.")
+		}
+		BridgeConnection.parse(address, savedKey() ?: throw BridgeFailure("The saved access key could not be opened. Enter it again in Bridge settings."))
+	}
+
+	/** Decrypts the saved access key without validating the saved address. */
+	suspend fun savedKey(): String? = withContext(Dispatchers.IO) {
+		val encrypted = read("secret") ?: return@withContext null
 		try {
 			val bytes = Base64.decode(encrypted, Base64.NO_WRAP)
 			val cipher = Cipher.getInstance("AES/GCM/NoPadding")
 			cipher.init(Cipher.DECRYPT_MODE, keyStoreKey(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-			BridgeConnection.parse(address, cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
+			cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
 		} catch (e: CancellationException) {
 			throw e
 		} catch (_: Exception) {
-			throw BridgeFailure("The saved access key could not be opened. Enter it again in Bridge settings.")
+			null
 		}
 	}
 
