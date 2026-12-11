@@ -54,6 +54,8 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.compose.content
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.BuildConfig
 import org.jellyfin.androidtv.ui.update.AppUpdater
 import androidx.lifecycle.repeatOnLifecycle
@@ -172,7 +174,9 @@ class RequestsFragment : Fragment() {
 			Entry(secret, { secret = it }, "Access key", password = true)
 			Action("Save and test connection", enabled = !action.busy) {
 				action.run {
-					val reusable = secret.isBlank() && BridgeConnection.canReuseKey(prefs.read("address"), address)
+					val reusable = secret.isBlank() && withContext(Dispatchers.IO) {
+						BridgeConnection.canReuseKey(prefs.read("address"), address)
+					}
 					val config = BridgeConnection.parse(address, secret.ifBlank {
 						if (reusable) prefs.savedKey().orEmpty() else ""
 					})

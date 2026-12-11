@@ -25,6 +25,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.net.InetAddress
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -66,13 +67,20 @@ internal class BridgeConnection(val url: HttpUrl, val key: String) {
 
 		/**
 		 * A saved key may be reused without retyping it only for the same address, or when moving a legacy
-		 * plain-HTTP tailnet address to the HTTPS name of a Tailscale machine.
+		 * plain-HTTP tailnet address to the HTTPS name of that same Tailscale machine: the new name must
+		 * resolve to the saved tailnet IP, so the key cannot be redirected to another host.
 		 */
-		fun canReuseKey(savedAddress: String?, address: String): Boolean {
+		fun canReuseKey(
+			savedAddress: String?,
+			address: String,
+			resolve: (String) -> List<String> = { host -> InetAddress.getAllByName(host).mapNotNull { it.hostAddress } },
+		): Boolean {
 			val saved = savedAddress?.trim()?.trimEnd('/') ?: return false
 			if (saved == address.trim().trimEnd('/')) return true
 			val url = address.trim().toHttpUrlOrNull() ?: return false
-			return isLegacyTailnetAddress(saved) && url.isHttps && url.host.endsWith(".ts.net")
+			if (!isLegacyTailnetAddress(saved) || !url.isHttps || !url.host.endsWith(".ts.net")) return false
+			val savedIp = saved.toHttpUrlOrNull()?.host ?: return false
+			return runCatching { savedIp in resolve(url.host) }.getOrDefault(false)
 		}
 	}
 }

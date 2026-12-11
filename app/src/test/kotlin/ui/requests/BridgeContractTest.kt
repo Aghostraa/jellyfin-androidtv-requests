@@ -55,8 +55,12 @@ class BridgeContractTest : FunSpec({
 		val legacy = "http://100.64.10.20:8791/"
 		BridgeConnection.isLegacyTailnetAddress(legacy) shouldBe true
 		BridgeConnection.isLegacyTailnetAddress("https://100.64.10.20:8791/") shouldBe false
-		BridgeConnection.canReuseKey(legacy, "https://server.example.ts.net:10000") shouldBe true
-		BridgeConnection.canReuseKey(legacy, "https://attacker.example.com") shouldBe false
+		val dns = mapOf("server.example.ts.net" to listOf("100.64.10.20"), "funnel.other.ts.net" to listOf("203.0.113.7"))
+		val resolve = { host: String -> dns[host] ?: error("unknown host") }
+		BridgeConnection.canReuseKey(legacy, "https://server.example.ts.net:10000", resolve) shouldBe true
+		BridgeConnection.canReuseKey(legacy, "https://funnel.other.ts.net", resolve) shouldBe false
+		BridgeConnection.canReuseKey(legacy, "https://missing.example.ts.net", resolve) shouldBe false
+		BridgeConnection.canReuseKey(legacy, "https://attacker.example.com", resolve) shouldBe false
 		BridgeConnection.canReuseKey("https://server.example.ts.net:10000/", "https://server.example.ts.net:10000") shouldBe true
 		BridgeConnection.canReuseKey("https://server.example.ts.net:10000/", "https://other.example.ts.net") shouldBe false
 		BridgeConnection.canReuseKey(null, "https://server.example.ts.net:10000") shouldBe false
