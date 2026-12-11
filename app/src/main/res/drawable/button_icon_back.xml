@@ -3,7 +3,11 @@
     <item android:drawable="@color/transparent" android:state_focused="false" />
     <item android:state_enabled="true" android:state_focused="true">
         <shape android:shape="oval">
-            <solid android:color="?attr/buttonDefaultHighlightBackground" />
+            <gradient
+                android:angle="315"
+                android:endColor="@color/marquee_focus_lagoon"
+                android:startColor="@color/marquee_focus_iris"
+                android:type="linear" />
         </shape>
     </item>
 </selector>

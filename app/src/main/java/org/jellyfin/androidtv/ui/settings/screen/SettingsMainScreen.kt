@@ -13,14 +13,26 @@ import org.jellyfin.androidtv.ui.navigation.LocalRouter
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinActivityViewModel
+import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
 import org.jellyfin.androidtv.ui.navigation.focus.focusKey
 import org.jellyfin.androidtv.ui.settings.Routes
 import org.jellyfin.androidtv.ui.settings.composable.SettingsColumn
+
+/**
+ * Opens a page of the app from the settings panel. The panel closes first, so the page is not left behind it.
+ */
+fun leaveSettings(hideSettings: () -> Unit, open: () -> Unit) {
+	hideSettings()
+	open()
+}
 
 @Composable
 fun SettingsMainScreen() {
 	val router = LocalRouter.current
 	val navigation = koinInject<NavigationRepository>()
+	val settingsViewModel = koinActivityViewModel<SettingsViewModel>()
+	fun openRequests(page: String) = leaveSettings(settingsViewModel::hide) { navigation.navigate(Destinations.requests(page)) }
 
 	SettingsColumn {
 		item {
@@ -33,10 +45,28 @@ fun SettingsMainScreen() {
 
 		item {
 			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_download), contentDescription = null) },
+				headingContent = { Text("Download bridge") },
+				captionContent = { Text("Bridge address, access key, app updates and subtitles.") },
+				onClick = { openRequests("settings") },
+			)
+		}
+
+		item {
+			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_house), contentDescription = null) },
+				headingContent = { Text(stringResource(R.string.lbl_server_power)) },
+				captionContent = { Text("Wake your server or put it to sleep.") },
+				onClick = { openRequests("power") },
+			)
+		}
+
+		item {
+			ListButton(
 				leadingContent = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
 				headingContent = { Text("Delete watched movie files") },
 				captionContent = { Text("Free server space and keep movie thumbnails. Movies only.") },
-				onClick = { navigation.navigate(Destinations.requests("cleanup")) },
+				onClick = { openRequests("cleanup") },
 			)
 		}
 

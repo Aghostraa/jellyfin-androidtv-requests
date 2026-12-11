@@ -9,6 +9,8 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import java.util.UUID
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentsApi
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -143,6 +145,18 @@ internal fun episodeQueue(start: UUID, episodes: List<BaseItemDto>, queueNext: B
 	episodes.dropWhile { it.id != start }
 		.takeWhile { !it.mediaSources.isNullOrEmpty() && !it.isArchivedMedia() && it.isPlaceHolder != true && it.locationType != LocationType.VIRTUAL }
 		.let { if (queueNext) it else it.take(1) }
+
+/**
+ * Where playback of [item] starts, in milliseconds: its saved position less the resume [preroll], never before 0.
+ * Null when it was never started, so the player starts at the beginning as before.
+ */
+internal fun resumeStartMs(item: BaseItemDto, preroll: Duration): Int? {
+	val ticks = item.userData?.playbackPositionTicks?.takeIf { it > 0 } ?: return null
+	val position = (ticks / TICKS_PER_MS).milliseconds - preroll
+	return position.inWholeMilliseconds.coerceAtLeast(0).toInt()
+}
+
+private const val TICKS_PER_MS = 10_000L
 
 internal fun BaseItemDto.catalogKind() = if (type == BaseItemKind.SERIES) "series" else "movie"
 

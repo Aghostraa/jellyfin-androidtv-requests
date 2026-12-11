@@ -8,6 +8,9 @@ import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jellyfin.androidtv.preference.UserPreferences
+import org.jellyfin.androidtv.preference.constant.NextUpBehavior
+import org.jellyfin.androidtv.ui.playback.overlay.nextEpisodeTrigger
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentAction
 import org.jellyfin.androidtv.ui.playback.segment.MediaSegmentRepository
 import org.jellyfin.androidtv.util.sdk.end
@@ -15,12 +18,15 @@ import org.jellyfin.androidtv.util.sdk.start
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
+import org.jellyfin.sdk.model.extensions.ticks
 import org.koin.android.ext.android.inject
 import timber.log.Timber
 import java.util.UUID
+import kotlin.time.Duration
 
 fun PlaybackController.getLiveTvChannel(
 	id: UUID,
@@ -177,11 +183,20 @@ fun PlaybackController.applyMediaSegments(
 ) {
 	val mediaSegmentRepository by fragment.inject<MediaSegmentRepository>()
 
+	val userPreferences by fragment.inject<UserPreferences>()
+
 	fragment?.clearSkipOverlay()
+	fragment?.hideNextEpisode()
 	fragment.lifecycleScope.launch {
 		val mediaSegments = runCatching {
 			mediaSegmentRepository.getSegmentsForItem(item)
 		}.getOrNull().orEmpty()
+
+		// The next-episode popup opens when the credits start, when next-up is on and the queue has a next episode
+		val upNext = nextItem
+		if (upNext != null && item.type == BaseItemKind.EPISODE && userPreferences[UserPreferences.nextUpBehavior] != NextUpBehavior.DISABLED) {
+			nextEpisodeTrigger(mediaSegments, item.runTimeTicks?.ticks)?.let { addNextEpisodeAction(it, upNext) }
+		}
 
 		for (mediaSegment in mediaSegments) {
 			val action = mediaSegmentRepository.getMediaSegmentAction(mediaSegment)
@@ -210,6 +225,17 @@ private fun PlaybackController.addSkipAction(mediaSegment: MediaSegmentDto) {
 		}
 		// Segments at position 0 will never be hit by ExoPlayer so we need to add a minimum value
 		.setPosition(mediaSegment.start.inWholeMilliseconds.coerceAtLeast(1))
+		.setDeleteAfterDelivery(false)
+		.send()
+}
+
+@OptIn(UnstableApi::class)
+private fun PlaybackController.addNextEpisodeAction(position: Duration, nextItem: BaseItemDto) {
+	mVideoManager.mExoPlayer
+		.createMessage { _, _ ->
+			fragment?.showNextEpisode(nextItem)
+		}
+		.setPosition(position.inWholeMilliseconds.coerceAtLeast(1))
 		.setDeleteAfterDelivery(false)
 		.send()
 }

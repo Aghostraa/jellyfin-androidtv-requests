@@ -5,36 +5,61 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import org.jellyfin.design.Tokens
 
+// Marquee palette (S18 pick A), with B's frosted glass on buttons
+object MarqueeColors {
+	val Background = Color(0xFF05070C)
+	val Surface = Color(0xFF121826)
+	val Surface2 = Color(0xFF1B2333)
+	val Surface3 = Color(0xFF273147)
+	val Text = Color(0xFFF3F6FB)
+	val Muted = Color(0xFFA4AEC0)
+	val Accent = Color(0xFF5CC2FF)
+	val Danger = Color(0xFFFF7B7B)
+	val Line = Color(0xFF2C3547)
+
+	// Frosted glass fill and edge (B), used on buttons and nav bars
+	val Glass = Color(0x1FFFFFFF)
+	val GlassEdge = Color(0x24FFFFFF)
+	val GlassBar = Color(0x12FFFFFF)
+	val GlassBarEdge = Color(0x21FFFFFF)
+
+	// Focused button: iris -> lagoon gradient with dark text and an iris glow
+	val FocusIris = Color(0xFFB9AEFF)
+	val FocusLagoon = Color(0xFF5BE3D3)
+	val OnFocus = Color(0xFF0B0D1A)
+	val FocusGlow = Color(0xFF7C5CFF)
+}
+
 fun colorScheme(): ColorScheme = ColorScheme(
-	background = Tokens.Color.colorGrey975,
-	onBackground = Tokens.Color.colorBluegrey25,
-	button = Color(0xB3747474),
-	onButton = Color(0xFFDDDDDD),
-	buttonFocused = Color(0xE6CCCCCC),
-	onButtonFocused = Color(0xFF444444),
-	buttonDisabled = Color(0x33747474),
-	onButtonDisabled = Color(0xFF686868),
-	buttonActive = Color(0x4DCCCCCC),
-	onButtonActive = Color(0xFFDDDDDD),
-	input = Color(0xB3747474),
-	onInput = Color(0xE6CCCCCC),
-	inputFocused = Color(0xE6CCCCCC),
-	onInputFocused = Color(0xFFDDDDDD),
-	rangeControlBackground = Tokens.Color.colorBluegrey700,
-	rangeControlFill = Tokens.Color.colorCyan500,
-	rangeControlKnob = Tokens.Color.colorBluegrey100,
-	seekbarBuffer = Tokens.Color.colorBluegrey300,
+	background = MarqueeColors.Background,
+	onBackground = MarqueeColors.Text,
+	button = MarqueeColors.Glass,
+	onButton = MarqueeColors.Text,
+	buttonFocused = MarqueeColors.FocusLagoon,
+	onButtonFocused = MarqueeColors.OnFocus,
+	buttonDisabled = Color(0x0FFFFFFF),
+	onButtonDisabled = Color(0xFF6B7385),
+	buttonActive = Color(0x38FFFFFF),
+	onButtonActive = MarqueeColors.Text,
+	input = MarqueeColors.Glass,
+	onInput = MarqueeColors.Text,
+	inputFocused = Color(0x33FFFFFF),
+	onInputFocused = MarqueeColors.Text,
+	rangeControlBackground = MarqueeColors.Surface3,
+	rangeControlFill = MarqueeColors.Accent,
+	rangeControlKnob = MarqueeColors.Text,
+	seekbarBuffer = MarqueeColors.Muted,
 	recording = Tokens.Color.colorRed300,
 	onRecording = Tokens.Color.colorRed25,
-	badge = Tokens.Color.colorCyan500,
-	onBadge = Tokens.Color.colorBluegrey100,
-	listHeader = Tokens.Color.colorGrey50,
-	listOverline = Tokens.Color.colorGrey500,
-	listHeadline = Tokens.Color.colorGrey25,
-	listCaption = Tokens.Color.colorGrey200,
+	badge = MarqueeColors.Accent,
+	onBadge = MarqueeColors.Background,
+	listHeader = MarqueeColors.Text,
+	listOverline = MarqueeColors.Muted,
+	listHeadline = MarqueeColors.Text,
+	listCaption = MarqueeColors.Muted,
 	listButton = Color.Transparent,
-	listButtonFocused = Tokens.Color.colorBluegrey800,
-	surface = Tokens.Color.colorBluegrey900,
+	listButtonFocused = MarqueeColors.Surface3,
+	surface = MarqueeColors.Surface,
 	scrim = Tokens.Color.colorBlack.copy(alpha = 0.67f),
 )
 
