@@ -15,8 +15,11 @@ val privateBuildSettings = Properties().apply {
 
 val requestsApplicationId = "org.aghostraa.jellyfin.requests"
 
-// Bump to publish an update: CI releases it on push to main and installed TVs offer the update.
-val requestsVersion = "0.20.0-requests.11"
+// Every merge to main is released by CI (.github/workflows/requests-release.yaml), and installed TVs offer
+// the update. CI picks the number (highest tag + 1) and passes it as -PrequestsVersion, which wins over this
+// literal. The literal gives the base (0.20.0) and the version of local builds; raise its number to jump ahead.
+val requestsVersionLiteral = "0.20.0-requests.11"
+val requestsVersion = (findProperty("requestsVersion") as String?)?.takeIf { it.isNotBlank() } ?: requestsVersionLiteral
 val updateRepository = "Aghostraa/jellyfin-androidtv-requests"
 
 android {
