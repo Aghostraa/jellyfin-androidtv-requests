@@ -39,6 +39,8 @@ import org.jellyfin.androidtv.ui.base.LocalTextStyle
 import org.jellyfin.androidtv.ui.base.MarqueeColors
 import org.jellyfin.androidtv.ui.base.ProvideTextStyle
 import org.jellyfin.androidtv.ui.base.Text
+import org.jellyfin.androidtv.ui.composable.rememberTypeOnOk
+import org.jellyfin.androidtv.ui.composable.typeOnOk
 
 @Composable
 fun SearchTextInput(
@@ -47,7 +49,10 @@ fun SearchTextInput(
 	onQuerySubmit: () -> Unit,
 	modifier: Modifier = Modifier,
 	placeholder: String? = null,
+	// Explore (S18): the keyboard opens on OK, not on D-pad focus
+	keyboardOnOk: Boolean = false,
 ) {
+	val typeOnOk = rememberTypeOnOk()
 	val interactionSource = remember { MutableInteractionSource() }
 	val focused by interactionSource.collectIsFocusedAsState()
 
@@ -65,7 +70,8 @@ fun SearchTextInput(
 		val focusManager = LocalFocusManager.current
 		BasicTextField(
 			// A single-line field has nowhere to go up or down: hand those keys back to focus search
-			modifier = modifier.onPreviewKeyEvent { event ->
+			readOnly = keyboardOnOk && !typeOnOk.typing,
+			modifier = modifier.then(if (keyboardOnOk) Modifier.typeOnOk(typeOnOk) else Modifier).onPreviewKeyEvent { event ->
 				val direction = when (event.key) {
 					Key.DirectionUp -> FocusDirection.Up
 					Key.DirectionDown -> FocusDirection.Down

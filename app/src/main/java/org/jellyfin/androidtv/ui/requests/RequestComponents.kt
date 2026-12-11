@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import org.jellyfin.androidtv.ui.composable.rememberTypeOnOk
+import org.jellyfin.androidtv.ui.composable.typeOnOk
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -300,9 +302,12 @@ internal fun Entry(value: String, change: (String) -> Unit, label: String, passw
 	val colors = JellyfinTheme.colorScheme
 	val focusManager = LocalFocusManager.current
 	val shape = RoundedCornerShape(12.dp)
+	val typeOnOk = rememberTypeOnOk()
 	BasicTextField(
-		value, change, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+		value, change, readOnly = !typeOnOk.typing, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
 			.onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label }
+			// The keyboard opens on OK, not on D-pad focus
+			.typeOnOk(typeOnOk)
 			// A single-line field has nowhere to go up or down: hand those keys back to focus search
 			.onPreviewKeyEvent { event ->
 				val direction = when (event.key) {

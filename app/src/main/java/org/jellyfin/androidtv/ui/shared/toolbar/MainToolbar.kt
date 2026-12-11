@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,6 +59,13 @@ enum class MainToolbarActiveButton {
 	None,
 }
 
+/**
+ * The toolbar button that takes focus when focus enters the toolbar from the page (D-pad Up):
+ * the lit button, so Up lands where the user is. Null when nothing is lit: the toolbar restores its last focus.
+ */
+fun toolbarEntryButton(activeButton: MainToolbarActiveButton): MainToolbarActiveButton? =
+	activeButton.takeIf { it != MainToolbarActiveButton.None }
+
 @Composable
 fun MainToolbar(
 	activeButton: MainToolbarActiveButton = MainToolbarActiveButton.None,
@@ -80,6 +89,11 @@ private fun MainToolbar(
 	activeButton: MainToolbarActiveButton,
 ) {
 	val focusRequester = remember { FocusRequester() }
+	val entryRequester = remember { FocusRequester() }
+	val entryButton = toolbarEntryButton(activeButton)
+	// The lit button carries the entry requester; the others get no extra modifier
+	fun entry(button: MainToolbarActiveButton) =
+		if (button == entryButton) Modifier.focusRequester(entryRequester) else Modifier
 	val navigationRepository = koinInject<NavigationRepository>()
 	val mediaManager = koinInject<MediaManager>()
 	val sessionRepository = koinInject<SessionRepository>()
@@ -92,7 +106,14 @@ private fun MainToolbar(
 
 	Toolbar(
 		modifier = Modifier
-			.focusRestorer(focusRequester)
+			.then(
+				// Up from the page lands on the lit button, not the nearest one or the last one focused. The redirect itself
+				// is a plain request (FocusDirection.Enter), so it does not come back here.
+				if (entryButton != null) Modifier.focusProperties {
+					onEnter = { if (requestedFocusDirection == FocusDirection.Up) entryRequester.requestFocus() }
+				}
+				else Modifier.focusRestorer(focusRequester)
+			)
 			.focusGroup(),
 		start = {
 			ToolbarButtons {
@@ -101,6 +122,7 @@ private fun MainToolbar(
 				val userImageVisible = userImageState is AsyncImagePainter.State.Success
 
 				IconButton(
+					modifier = entry(MainToolbarActiveButton.User),
 					onClick = {
 						if (activeButton != MainToolbarActiveButton.User) {
 							mediaManager.clearAudioQueue()
@@ -131,10 +153,13 @@ private fun MainToolbar(
 		center = {
 			ToolbarButtons(
 				modifier = Modifier
-					.focusRequester(focusRequester)
+					.focusRequester(focusRequester),
+				// With a lit button, the row must not restore its last focused button over it (Home's leanback rows)
+				restoreFocus = entryButton == null,
 			) {
 				ProvideTextStyle(JellyfinTheme.typography.default.copy(fontWeight = FontWeight.Bold)) {
 					Button(
+						modifier = entry(MainToolbarActiveButton.Home),
 						onClick = {
 							if (activeButton != MainToolbarActiveButton.Home) {
 								navigationRepository.navigate(
@@ -147,6 +172,7 @@ private fun MainToolbar(
 						content = { Text(stringResource(R.string.lbl_home)) }
 					)
 					Button(
+						modifier = entry(MainToolbarActiveButton.Search),
 						onClick = {
 							if (activeButton != MainToolbarActiveButton.Search) {
 								navigationRepository.navigate(Destinations.search())
@@ -162,6 +188,7 @@ private fun MainToolbar(
 						Triple(MainToolbarActiveButton.Library, "collections", "My library"),
 					).forEach { (button, page, label) ->
 						Button(
+							modifier = entry(button),
 							onClick = {
 								if (activeButton != button) navigationRepository.navigate(Destinations.requests(page))
 							},

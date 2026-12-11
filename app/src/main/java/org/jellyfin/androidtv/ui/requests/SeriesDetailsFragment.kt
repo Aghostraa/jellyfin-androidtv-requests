@@ -263,8 +263,11 @@ class SeriesDetailsFragment : Fragment() {
 	}
 
 	private fun requireReleased() { if (selected()?.isReleased() != true && !playable(local(episode))) throw BridgeFailure("This episode has not been released yet.") }
-	private suspend fun target(wholeSeason: Boolean = false): Pair<Int, Int> {
+	/** On the series page, the episode the viewer is in the middle of comes first (S18). */
+	private fun resumeEpisode() = if (season < 0 && episode < 0) continueEpisode(localEpisodes) else null
+	private suspend fun target(wholeSeason: Boolean = false, resume: Boolean = false): Pair<Int, Int> {
 		if (episode >= 0) { requireReleased(); return season to episode }
+		if (resume) resumeEpisode()?.let { return requireNotNull(it.parentIndexNumber) to requireNotNull(it.indexNumber) }
 		val seasons = if (season >= 0) listOf(season) else title.seasonCards.filter { it.number > 0 }.sortedBy { it.number }.map { it.number }
 		val played = localEpisodes.filter { it.userData?.played == true }.mapNotNull { item -> item.parentIndexNumber?.let { s -> item.indexNumber?.let { s to it } } } +
 			prefs.entries("episode-watched/${title.tmdbId}/").filterValues { it == "true" }.keys.mapNotNull { key ->
@@ -282,7 +285,7 @@ class SeriesDetailsFragment : Fragment() {
 	}
 
 	private fun continueWatching() = runTask {
-		val target = target()
+		val target = target(resume = true)
 		val item = local(target.second, target.first)
 		when {
 			playable(item) -> playEpisode(requireNotNull(item))
@@ -328,8 +331,9 @@ class SeriesDetailsFragment : Fragment() {
 			render()
 			rows.setSelectedPosition(position.coerceAtLeast(0))
 		}
-		val target = runCatching { target() }.getOrNull()
+		val target = runCatching { target(resume = true) }.getOrNull()
 		val owned = target?.let { local(it.second, it.first) }
+		val resume = resumeEpisode()?.takeIf { it.id == owned?.id }
 		val saved = prefs.read("latest-request")?.takeIf { id -> prefs.read("title/$id")?.let { bridgeJson.decodeFromString<CatalogTitle>(it).identity == title.identity } == true }
 		val savedStatus = saved?.let { client.post<DownloadStatus>("download/session", buildJsonObject { put("request_id", it) }) }?.takeIf { target != null && it.season == target.first && it.episode == target.second }
 		val transfers = client.get<DownloadQueue>("downloads").transfers
@@ -350,7 +354,7 @@ class SeriesDetailsFragment : Fragment() {
 			else -> "Not downloaded · S${target.first} E${target.second}"
 		}
 		presenter.viewHolder?.setInfoValue1(state)
-		playButton?.setLabel(when { playable(owned) -> "Play"; statusSource != null -> "Watch now"; activeRequest != null || transfer != null -> "Watch when ready"; else -> "Download & watch" })
+		playButton?.setLabel(when { resume != null && playable(owned) -> resumeLabel(resume); playable(owned) -> "Play"; statusSource != null -> "Watch now"; activeRequest != null || transfer != null -> "Watch when ready"; else -> "Download & watch" })
 	}
 	private fun open(s: Int, e: Int = -1) { navigation.navigate(Destinations.seriesDetails(bridgeJson.encodeToString(title.copy(people = emptyList(), recommendations = emptyList())), season = s, episode = e)) }
 	private fun button(icon: Int, label: String, action: () -> Unit) = TextUnderButton.create(requireContext(), icon, 40.dp(requireContext()), 2, label) { if (!busy) action() }
@@ -391,6 +395,15 @@ private class EpisodeCard(
 	override fun getImage(imageType: RowImageType) = seriesImage(itemId!!, episode.stillUrl ?: series.backdropUrl ?: series.posterUrl, 16f / 9f)
 }
 private fun seriesImage(id: UUID, url: String?, ratio: Float) = url?.let { JellyfinImage(id, JellyfinImageSource.ITEM, ImageType.PRIMARY, "", null, ratio, null, externalUrl = it) }
+
+/** The series page's continue episode: the most recently played episode watched part way, or null when none is. */
+internal fun continueEpisode(episodes: List<BaseItemDto>): BaseItemDto? = episodes
+	.filter { it.parentIndexNumber != null && it.indexNumber != null && episodeMinutesLeft(it) != null }
+	.sortedByDescending { it.userData?.lastPlayedDate }
+	.firstOrNull()
+
+/** The series button's label for the continue episode. */
+internal fun resumeLabel(item: BaseItemDto) = "Resume S${item.parentIndexNumber}E${item.indexNumber} · ${episodeMinutesLeft(item)} min left"
 
 /** Minutes left of an episode watched part way, or null when it is not in progress. */
 internal fun episodeMinutesLeft(item: BaseItemDto): Long? {

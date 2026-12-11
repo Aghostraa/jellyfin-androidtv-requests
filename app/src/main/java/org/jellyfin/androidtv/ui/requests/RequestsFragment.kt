@@ -287,7 +287,7 @@ class RequestsFragment : Fragment() {
 					SearchTextInput(query, { query = it.take(200) }, {
 						keyboard?.hide()
 						filterFocus.requestFocus()
-					}, Modifier.weight(1f), placeholder = "Search movies and shows to download")
+					}, Modifier.weight(1f), placeholder = "Search movies and shows to download", keyboardOnOk = true)
 					Action(if (showFilters) "Hide filters" else "Filters", Modifier.focusRequester(filterFocus)) { showFilters = !showFilters }
 				}
 			}

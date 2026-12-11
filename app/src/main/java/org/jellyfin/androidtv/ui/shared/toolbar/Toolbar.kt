@@ -107,12 +107,13 @@ fun ToolbarLayout(
 @Composable
 fun ToolbarButtons(
 	modifier: Modifier = Modifier,
+	restoreFocus: Boolean = true,
 	content: @Composable RowScope.() -> Unit,
 ) {
 	// The buttons sit straight on the toolbar's glass bar
 	Row(
 		modifier = modifier
-			.focusRestorer()
+			.then(if (restoreFocus) Modifier.focusRestorer() else Modifier)
 			.focusGroup(),
 		horizontalArrangement = Arrangement.spacedBy(4.dp),
 		verticalAlignment = Alignment.CenterVertically,
