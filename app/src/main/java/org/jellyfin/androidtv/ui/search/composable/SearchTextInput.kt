@@ -1,13 +1,15 @@
 package org.jellyfin.androidtv.ui.search.composable
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -16,8 +18,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,7 +36,9 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.LocalTextStyle
+import org.jellyfin.androidtv.ui.base.MarqueeColors
 import org.jellyfin.androidtv.ui.base.ProvideTextStyle
+import org.jellyfin.androidtv.ui.base.Text
 
 @Composable
 fun SearchTextInput(
@@ -35,6 +46,7 @@ fun SearchTextInput(
 	onQueryChange: (query: String) -> Unit,
 	onQuerySubmit: () -> Unit,
 	modifier: Modifier = Modifier,
+	placeholder: String? = null,
 ) {
 	val interactionSource = remember { MutableInteractionSource() }
 	val focused by interactionSource.collectIsFocusedAsState()
@@ -50,8 +62,21 @@ fun SearchTextInput(
 			fontSize = 16.sp,
 		)
 	) {
+		val focusManager = LocalFocusManager.current
 		BasicTextField(
-			modifier = modifier,
+			// A single-line field has nowhere to go up or down: hand those keys back to focus search
+			modifier = modifier.onPreviewKeyEvent { event ->
+				val direction = when (event.key) {
+					Key.DirectionUp -> FocusDirection.Up
+					Key.DirectionDown -> FocusDirection.Down
+					else -> null
+				}
+				if (direction == null) false
+				else {
+					if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(direction)
+					true
+				}
+			},
 			value = query,
 			singleLine = true,
 			interactionSource = interactionSource,
@@ -67,17 +92,22 @@ fun SearchTextInput(
 				showKeyboardOnFocus = true,
 			),
 			textStyle = LocalTextStyle.current,
-			cursorBrush = SolidColor(color.first),
+			cursorBrush = SolidColor(MarqueeColors.Text),
 			decorationBox = { innerTextField ->
+				// S18: a glass pill, white edge when focused
 				Row(
 					verticalAlignment = Alignment.CenterVertically,
 					modifier = Modifier
-						.border(2.dp, color.first, RoundedCornerShape(percent = 30))
-						.padding(12.dp)
+						.background(MarqueeColors.Glass, CircleShape)
+						.border(if (focused) 2.dp else 1.dp, if (focused) MarqueeColors.Text else MarqueeColors.GlassEdge, CircleShape)
+						.padding(horizontal = 20.dp, vertical = 12.dp)
 				) {
 					Icon(ImageVector.vectorResource(R.drawable.ic_search), contentDescription = null)
 					Spacer(Modifier.width(12.dp))
-					innerTextField()
+					Box(Modifier.weight(1f)) {
+						if (query.isEmpty() && placeholder != null) Text(placeholder, color = MarqueeColors.Muted, maxLines = 1)
+						innerTextField()
+					}
 				}
 			}
 		)

@@ -1,11 +1,15 @@
 package org.jellyfin.androidtv.ui.shared.toolbar
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -19,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
+import org.jellyfin.androidtv.ui.base.MarqueeColors
 import org.jellyfin.androidtv.ui.base.Text
-import org.jellyfin.androidtv.ui.composable.modifier.overscan
 import org.jellyfin.androidtv.ui.composable.rememberCurrentTime
 
 @Composable
@@ -41,8 +45,13 @@ fun Toolbar(
 ) {
 	ToolbarLayout(
 		modifier = modifier
-			.height(95.dp)
-			.overscan(),
+			.height(88.dp)
+			// One full-width frosted glass bar (S18: B's toolbar, a translucent fill since there is no blur),
+			// 20dp from the top edge, inside the action-safe area.
+			.padding(horizontal = 48.dp, vertical = 20.dp)
+			.background(MarqueeColors.GlassBar, CircleShape)
+			.border(1.dp, MarqueeColors.GlassBarEdge, CircleShape)
+			.padding(horizontal = 10.dp, vertical = 4.dp),
 		start = start,
 		center = center,
 		end = end,
@@ -100,11 +109,12 @@ fun ToolbarButtons(
 	modifier: Modifier = Modifier,
 	content: @Composable RowScope.() -> Unit,
 ) {
+	// The buttons sit straight on the toolbar's glass bar
 	Row(
 		modifier = modifier
 			.focusRestorer()
 			.focusGroup(),
-		horizontalArrangement = Arrangement.spacedBy(8.dp),
+		horizontalArrangement = Arrangement.spacedBy(4.dp),
 		verticalAlignment = Alignment.CenterVertically,
 	) {
 		JellyfinTheme(

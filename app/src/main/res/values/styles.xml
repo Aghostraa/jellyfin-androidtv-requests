@@ -7,6 +7,9 @@
 
     <style name="Widget.Jellyfin.Row.Header" parent="Widget.Leanback.Row.Header">
         <item name="android:textColor">?attr/headerTextColor</item>
+        <!-- S18 pick A: row headings 34 px bold -->
+        <item name="android:fontFamily">@font/manrope_bold</item>
+        <item name="android:textSize">18sp</item>
     </style>
 
     <style name="player_progress" parent="android:Widget.ProgressBar.Horizontal">

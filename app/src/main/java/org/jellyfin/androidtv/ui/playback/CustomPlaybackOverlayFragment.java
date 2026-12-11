@@ -223,6 +223,12 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
         if (playbackController != null) {
             playbackController.init(new VideoManager(requireActivity(), view, helper), this);
         }
+
+        // Play now in the next-episode popup plays the next item of the queue
+        binding.nextEpisodeOverlay.setOnPlayNow(() -> {
+            PlaybackController controller = playbackControllerContainer.getValue().getPlaybackController();
+            if (controller != null) controller.next();
+        });
     }
 
     @Override
@@ -474,6 +480,23 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
     private View.OnKeyListener keyListener = new View.OnKeyListener() {
         @Override
         public boolean onKey(View v, int keyCode, KeyEvent event) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && binding != null && binding.nextEpisodeOverlay.getVisible()) {
+                // The next-episode popup takes the keys while it shows: left/right choose, select runs, back dismisses
+                if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                    binding.nextEpisodeOverlay.hide();
+                    return true;
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    binding.nextEpisodeOverlay.selectPlayNow(true);
+                    return true;
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    binding.nextEpisodeOverlay.selectPlayNow(false);
+                    return true;
+                } else if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                    binding.nextEpisodeOverlay.activate();
+                    return true;
+                }
+            }
+
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 if (!mGuideVisible)
                     leanbackOverlayFragment.setShouldShowOverlay(true);
@@ -1275,6 +1298,14 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
 
     public void clearSkipOverlay() {
         binding.skipOverlay.setTargetPositionMs(null);
+    }
+
+    public void showNextEpisode(@NonNull BaseItemDto item) {
+        if (binding != null) binding.nextEpisodeOverlay.show(item);
+    }
+
+    public void hideNextEpisode() {
+        if (binding != null) binding.nextEpisodeOverlay.hide();
     }
 
     private void prepareChapterAdapter() {

@@ -33,6 +33,24 @@ fun SettingsMainScreen() {
 
 		item {
 			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_download), contentDescription = null) },
+				headingContent = { Text("Download bridge") },
+				captionContent = { Text("Bridge address, access key, app updates and subtitles.") },
+				onClick = { navigation.navigate(Destinations.requests("settings")) },
+			)
+		}
+
+		item {
+			ListButton(
+				leadingContent = { Icon(painterResource(R.drawable.ic_house), contentDescription = null) },
+				headingContent = { Text(stringResource(R.string.lbl_server_power)) },
+				captionContent = { Text("Wake your server or put it to sleep.") },
+				onClick = { navigation.navigate(Destinations.requests("power")) },
+			)
+		}
+
+		item {
+			ListButton(
 				leadingContent = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
 				headingContent = { Text("Delete watched movie files") },
 				captionContent = { Text("Free server space and keep movie thumbnails. Movies only.") },

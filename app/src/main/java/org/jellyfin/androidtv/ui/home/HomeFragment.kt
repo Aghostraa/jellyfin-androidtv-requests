@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.onEach
 import org.jellyfin.androidtv.auth.repository.ServerRepository
 import org.jellyfin.androidtv.auth.repository.SessionRepository
 import org.jellyfin.androidtv.data.repository.NotificationsRepository
+import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
 import org.jellyfin.androidtv.ui.shared.toolbar.MainToolbar
 import org.jellyfin.androidtv.ui.shared.toolbar.MainToolbarActiveButton
 import org.koin.android.ext.android.inject
@@ -46,13 +47,17 @@ class HomeFragment : Fragment() {
 		val rowsFocusRequester = remember { FocusRequester() }
 		LaunchedEffect(rowsFocusRequester) { rowsFocusRequester.requestFocus() }
 
-		Column {
+		Column(modifier = Modifier.homeScrim()) {
 			MainToolbar(MainToolbarActiveButton.Home)
 
 			// The leanback code has its own awful focus handling that doesn't work properly with Compose view inteop to workaround this
 			// issue we add custom behavior that only allows focus exit when the current selected row is the first one. Additionally when
 			// we do switch the focus, we reset the leanback state so it won't cause weird behavior when focus is regained
 			var rowsSupportFragment by remember { mutableStateOf<HomeRowsFragment?>(null) }
+			var focusedItem by remember { mutableStateOf<BaseRowItem?>(null) }
+			var focusedRow by remember { mutableStateOf<String?>(null) }
+			HomeHeader(focusedItem, focusedRow)
+
 			AndroidFragment<HomeRowsFragment>(
 				modifier = Modifier
 					.focusGroup()
@@ -72,6 +77,10 @@ class HomeFragment : Fragment() {
 				maxLifecycle = Lifecycle.State.RESUMED,
 				onUpdate = { fragment ->
 					rowsSupportFragment = fragment
+					fragment.onFocusedItem = { item, row ->
+						focusedItem = item
+						focusedRow = row
+					}
 				}
 			)
 		}

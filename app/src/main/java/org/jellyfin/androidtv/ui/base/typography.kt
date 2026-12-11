@@ -3,12 +3,24 @@ package org.jellyfin.androidtv.ui.base
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
+import org.jellyfin.androidtv.R
+
+/** Manrope, the app's typeface (S18 pick A). */
+val Manrope: FontFamily = FontFamily(
+	Font(R.font.manrope_regular, FontWeight.Normal),
+	Font(R.font.manrope_medium, FontWeight.Medium),
+	Font(R.font.manrope_semibold, FontWeight.SemiBold),
+	Font(R.font.manrope_bold, FontWeight.Bold),
+	Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
+)
 
 object TypographyDefaults {
-	val Default: TextStyle = TextStyle.Default
+	val Default: TextStyle = TextStyle.Default.copy(fontFamily = Manrope)
 
 	val ListHeader: TextStyle = Default.copy(
 		fontSize = 15.sp,

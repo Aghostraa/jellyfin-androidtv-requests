@@ -4,6 +4,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,7 +50,9 @@ enum class MainToolbarActiveButton {
 	User,
 	Home,
 	Search,
-	Requests,
+	Explore,
+	Downloads,
+	Library,
 
 	None,
 }
@@ -152,23 +155,25 @@ private fun MainToolbar(
 						colors = if (activeButton == MainToolbarActiveButton.Search) activeButtonColors else ButtonDefaults.colors(),
 						content = { Text(stringResource(R.string.lbl_search)) }
 					)
-					Button(
-						onClick = {
-							if (activeButton != MainToolbarActiveButton.Requests) {
-								navigationRepository.navigate(Destinations.requests())
-							}
-						},
-						colors = if (activeButton == MainToolbarActiveButton.Requests) activeButtonColors else ButtonDefaults.colors(),
-						content = { Text(stringResource(R.string.lbl_download_requests)) },
-					)
+					// The download pages sit next to Home and Search (owner's ask, S18)
+					listOf(
+						Triple(MainToolbarActiveButton.Explore, "explore", "Explore"),
+						Triple(MainToolbarActiveButton.Downloads, "downloads", "Downloads"),
+						Triple(MainToolbarActiveButton.Library, "collections", "My library"),
+					).forEach { (button, page, label) ->
+						Button(
+							onClick = {
+								if (activeButton != button) navigationRepository.navigate(Destinations.requests(page))
+							},
+							colors = if (activeButton == button) activeButtonColors else ButtonDefaults.colors(),
+							content = { Text(label) },
+						)
+					}
 				}
 			}
 		},
 		end = {
 			ToolbarButtons {
-				Button(onClick = { navigationRepository.navigate(Destinations.requests("power")) }) {
-					Text(stringResource(R.string.lbl_server_power))
-				}
 				IconButton(
 					onClick = { settingsViewModel.show() },
 				) {
@@ -178,7 +183,7 @@ private fun MainToolbar(
 					)
 				}
 
-				ToolbarClock()
+				ToolbarClock(modifier = Modifier.padding(start = 4.dp, end = 12.dp))
 			}
 		}
 	)

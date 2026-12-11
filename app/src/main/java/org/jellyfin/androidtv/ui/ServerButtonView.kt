@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,7 +65,7 @@ fun ServerButton(
 			verticalAlignment = Alignment.CenterVertically,
 			modifier = Modifier
 				.fillMaxSize()
-				.padding(horizontal = 16.dp, vertical = 8.dp)
+				.padding(horizontal = 28.dp, vertical = 8.dp)
 		) {
 			icon()
 
@@ -169,8 +169,8 @@ class ServerButtonView @JvmOverloads constructor(
 			address = { Text(address) },
 			version = { Text(version.orEmpty()) },
 			interactionSource = interactionSource,
-			// Use the old shape as the Android View implementation is only used in legacy UI
-			shape = RoundedCornerShape(3.dp),
+			// S18: every button is a pill
+			shape = CircleShape,
 			// New implementation doesn't end up at 51.dp by default so force the old size
 			modifier = Modifier.height(51.dp),
 			// We use our own click handler for the view

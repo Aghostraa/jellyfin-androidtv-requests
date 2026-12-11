@@ -37,11 +37,11 @@ class RequestsPreviewActivity : FragmentActivity() {
 					else -> Column(Modifier.fillMaxSize().background(JellyfinTheme.colorScheme.background)) {
 						val focus = remember { FocusRequester() }
 						Text("Jellyfin Requests", Modifier.padding(start = 48.dp, top = 16.dp))
-						RequestNavigation("explore", focus, {}, {})
+						RequestNavigation("detail", focus) {}
 						LaunchedEffect(Unit) { focus.requestFocus() }
 						LazyColumn(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
 							if (intent.getStringExtra("mode") == "detail") item { CatalogHero(fixtures.rows.first().items.first()) }
-							items(fixtures.rows.size) { i -> TitleShelf(fixtures.rows[i].title, fixtures.rows[i].items, emptyList(), {}) }
+							items(fixtures.rows.size) { i -> TitleShelf(fixtures.rows[i].title, fixtures.rows[i].items, emptyList()) {} }
 						}
 					}
 				}

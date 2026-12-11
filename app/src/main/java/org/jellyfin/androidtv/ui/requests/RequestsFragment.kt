@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -116,18 +119,28 @@ class RequestsFragment : Fragment() {
 		var client by remember { mutableStateOf<BridgeClient?>(null) }
 		val connection = rememberAction()
 		val first = remember { FocusRequester() }
+		val content = remember { FocusRequester() }
+		val topLevel = page in RequestTopLevelPages
 		LaunchedEffect(Unit) {
 			connection.execute {
 				client = prefs.connection()?.let(::BridgeClient)
 			}
-			first.requestFocus()
+			// Sub-pages start on their Back button
+			if (!topLevel) runCatching { first.requestFocus() }
+		}
+		// Top-level pages start in their content, once it is there
+		LaunchedEffect(client) {
+			if (topLevel && client != null) {
+				withFrameNanos { }
+				runCatching { content.requestFocus() }
+			}
 		}
 		Column(Modifier.fillMaxSize().background(JellyfinTheme.colorScheme.background)) {
-			MainToolbar(MainToolbarActiveButton.Requests)
-			RequestNavigation(page, first, { target -> if (page != target) open(target) }, { navigation.goBack() })
+			MainToolbar(toolbarButtonFor(page))
+			if (!topLevel) RequestNavigation(page, first) { navigation.goBack() }
 			connection.Status()
 			val bridge = client
-			when {
+			Box(Modifier.fillMaxSize().focusRequester(content).focusGroup()) { when {
 				page == "settings" -> Settings(prefs, bridge) { client = it }
 				page == "collections" -> Collections(library, bridge, prefs, data)
 				page == "directors" -> Directors(library, prefs)
@@ -147,7 +160,7 @@ class RequestsFragment : Fragment() {
 				}
 				page == "library-subtitles" && data != null -> LibrarySubtitles(bridge, library, UUID.fromString(data))
 				else -> Explore(bridge, prefs, library, if (page == "search") data.orEmpty() else "")
-			}
+			} }
 		}
 	}
 
@@ -268,18 +281,19 @@ class RequestsFragment : Fragment() {
 			verticalArrangement = Arrangement.spacedBy(12.dp),
 		) {
 			item {
-				Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-				SearchVoiceInput({ query = it.take(200) }, { keyboard?.hide() })
-				SearchTextInput(query, { query = it.take(200) }, {
-					keyboard?.hide()
-					filterFocus.requestFocus()
-				}, Modifier.weight(1f))
+				// Pick A: mic, search field and Filters on one line
+				Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+					SearchVoiceInput({ query = it.take(200) }, { keyboard?.hide() })
+					SearchTextInput(query, { query = it.take(200) }, {
+						keyboard?.hide()
+						filterFocus.requestFocus()
+					}, Modifier.weight(1f), placeholder = "Search movies and shows to download")
+					Action(if (showFilters) "Hide filters" else "Filters", Modifier.focusRequester(filterFocus)) { showFilters = !showFilters }
 				}
 			}
-			item {
+			if (showFilters) item {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					Action(if (showFilters) "Hide filters" else "Filters", Modifier.focusRequester(filterFocus)) { showFilters = !showFilters }
-					if (showFilters) Action("Refresh") { revision++ }
+					Action("Refresh") { revision++ }
 					if (draft.isEmpty() && showFilters) {
 						Action(if (kind == "all") "All titles" else if (kind == "movie") "Movies" else "Series") {
 							kind = when (kind) { "all" -> "movie"; "movie" -> "series"; else -> "all" }
@@ -297,7 +311,7 @@ class RequestsFragment : Fragment() {
 			item { results.Status(); libraryLoad.message?.let { Text(it) } }
 			if (draft.isEmpty()) {
 				if (showFilters) item {
-					Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					Row(Modifier.bleed(48.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 						Action(if (genre == "all") "✓ All genres" else "All genres") { genre = "all" }
 						discovery?.categories.orEmpty().forEach { category ->
 							Action(if (genre == category.id) "✓ ${category.name}" else category.name) { genre = category.id }
@@ -306,13 +320,13 @@ class RequestsFragment : Fragment() {
 				}
 				discovery?.warnings.orEmpty().forEach { warning -> item { Text(warning) } }
 				items(discovery?.rows.orEmpty(), key = { it.id }) { shelf ->
-					TitleShelf(shelf.title, shelf.items, index) { openCatalogTitle(it, index) }
+					TitleShelf(shelf.title, shelf.items, index, ::claimReturnFocus) { openCatalogTitle(it, index) }
 				}
 			} else {
 				val current = search
 				if (current != null) {
 					if (current.people.isNotEmpty()) item { People(current.people) }
-					item { TitleShelf("Movies and series", current.items, index) { openCatalogTitle(it, index) } }
+					item { TitleShelf("Movies and series", current.items, index, ::claimReturnFocus) { openCatalogTitle(it, index) } }
 					if (current.items.isEmpty() && current.people.isEmpty()) item { Text("No catalog results.") }
 					if (current.page < current.totalPages) item {
 						Action("More results", enabled = !results.busy) {
@@ -466,7 +480,7 @@ class RequestsFragment : Fragment() {
 				}
 			}
 			if (detail.people.isNotEmpty()) item { People(detail.people) }
-			if (detail.recommendations.isNotEmpty()) item { TitleShelf("Related titles", detail.recommendations, index) { openCatalogTitle(it, index) } }
+			if (detail.recommendations.isNotEmpty()) item { TitleShelf("Related titles", detail.recommendations, index, ::claimReturnFocus) { openCatalogTitle(it, index) } }
 		}
 	}
 
@@ -544,9 +558,14 @@ class RequestsFragment : Fragment() {
 			if (queue?.items?.isNotEmpty() == true) item { Heading("Recent requests") }
 			items(queue?.items.orEmpty().sortedByDescending { it.downloadedAt ?: it.requestedAt }, key = { it.id }) { item ->
 				val complete = item.episodes.count { it.status in setOf("complete", "existing") }
-				Text(listOfNotNull(item.title, item.state ?: "requested",
-					if (item.episodes.isEmpty()) null else "$complete/${item.episodes.size} episodes",
-					item.downloadedAt?.let { "Downloaded ${android.text.format.DateFormat.getMediumDateFormat(context).format(java.util.Date((it * 1000).toLong()))}" }, item.error).joinToString(" · "))
+				StatusRow(
+					item.title, item.state ?: "requested",
+					listOfNotNull(
+						if (item.episodes.isEmpty()) null else "$complete/${item.episodes.size} episodes",
+						item.downloadedAt?.let { "Downloaded ${android.text.format.DateFormat.getMediumDateFormat(context).format(java.util.Date((it * 1000).toLong()))}" },
+						item.error,
+					).joinToString(" · "),
+				)
 			}
 			if (queue?.let { it.transfers.isEmpty() && it.items.isEmpty() } == true) item { Text("No downloads or recent requests.") }
 		}
@@ -574,11 +593,11 @@ class RequestsFragment : Fragment() {
 				val local = credits.items.filter { index.owned(it) != null }
 				val missing = credits.items.filter { index.owned(it) == null }
 				val unwatched = local.filter { index.owned(it)?.userData?.played != true }
-				if (local.isNotEmpty()) item { TitleShelf("In your library", local, index) { openCatalogTitle(it, index) } }
-				item { TitleShelf("Unwatched", unwatched.take(count), index) { openCatalogTitle(it, index) } }
+				if (local.isNotEmpty()) item { TitleShelf("In your library", local, index, ::claimReturnFocus) { openCatalogTitle(it, index) } }
+				item { TitleShelf("Unwatched", unwatched.take(count), index, ::claimReturnFocus) { openCatalogTitle(it, index) } }
 				item {
 					Heading("Missing movies")
-					LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+					LazyRow(Modifier.bleed(48.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 48.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 						items(missing.take(count), key = { it.identity }) { movie ->
 							Column(Modifier.width(160.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 								PosterCard(movie.title, movie.year?.toString().orEmpty(), movie.posterUrl, false) { openTitle(movie) }
@@ -684,7 +703,7 @@ class RequestsFragment : Fragment() {
 			}
 			if (kind == "series" && bridge != null && caughtUp.isNotEmpty()) item {
 				Heading("Next episode · download the rest of the season")
-				LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+				LazyRow(Modifier.bleed(48.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 48.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 					items(caughtUp, key = { it.id }) { series ->
 						PosterCard(series.name ?: "Series", "Download & watch next episode",
 							series.itemImages[ImageType.PRIMARY]?.getUrl(api), owned = true) {
@@ -696,7 +715,7 @@ class RequestsFragment : Fragment() {
 
 			if (watchable.isNotEmpty()) item {
 				Heading("Watch while downloading")
-				LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+				LazyRow(Modifier.bleed(48.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 					items(watchable, key = { it.id }) { transfer ->
 						Action(listOfNotNull(transfer.displayTitle, transfer.episodeLabel).joinToString(" · ")) {
 							openPlayer(transfer.watchSource())
@@ -728,7 +747,7 @@ class RequestsFragment : Fragment() {
 			item(span = { GridItemSpan(maxLineSpan) }) {
 				Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
 					Heading("Directors")
-					Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+					Row(Modifier.bleed(48.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 						DirectorSort.entries.forEach { option ->
 							Action(if (sort == option) "✓ ${option.label}" else option.label) {
 								sort = option
@@ -759,9 +778,9 @@ class RequestsFragment : Fragment() {
 		if (titles.isEmpty()) return
 		Heading(label)
 		LazyRow(
-			Modifier.focusRestorer().focusGroup(),
-			contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
-			horizontalArrangement = Arrangement.spacedBy(16.dp),
+			Modifier.bleed(48.dp).focusRestorer().focusGroup(),
+			contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 48.dp, vertical = 4.dp),
+			horizontalArrangement = Arrangement.spacedBy(12.dp),
 		) {
 			items(titles, key = { it.id }) { item ->
 				PosterCard(item.name ?: "Untitled", if (item.isArchivedMovie()) "Download & rewatch" else item.productionYear?.toString().orEmpty(),
@@ -775,7 +794,7 @@ class RequestsFragment : Fragment() {
 	@Composable
 	private fun People(people: List<Person>) {
 		Heading("Directors and cast")
-		LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+		LazyRow(Modifier.bleed(48.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 			items(people.sortedBy { it.role != "Director" }, key = { it.tmdbId }) { person ->
 				Action("${person.name} · ${person.role}") { open("person", if (person.role == "Director") "${person.tmdbId}:director" else person.tmdbId.toString()) }
 			}
@@ -783,7 +802,12 @@ class RequestsFragment : Fragment() {
 	}
 
 	private fun open(page: String, data: String? = null) = navigation.navigate(Destinations.requests(page, data))
+	/** The title last opened from a shelf; its card takes focus again when the page comes back. */
+	private var returnFocus: String? = null
+	private fun claimReturnFocus(identity: String): Boolean = (identity == returnFocus).also { if (it) returnFocus = null }
+
 	private fun openCatalogTitle(title: CatalogTitle, index: List<BaseItemDto>) {
+		returnFocus = title.identity
 		val owned = index.owned(title)
 		if (owned != null) navigation.navigate(Destinations.itemDetails(owned.id)) else openTitle(title)
 	}
