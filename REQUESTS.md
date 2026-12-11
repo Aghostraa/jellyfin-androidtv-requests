@@ -44,6 +44,8 @@ The custom screens share Jellyfin's theme and card/button components. Explore us
 
 Growing-file playback uses the entire video surface. Media3 transport controls and the title/action overlay hide after four seconds. Subtitle selection opens as a dialog without resizing the video, and the completion panel clears the playback timeline. Video retains its source aspect ratio; cinematic content may still have natural letterboxing.
 
+Library episodes started from the series or episode page (Play, or the Next episode card) queue that episode and the following ones, fetched with their media sources, as upstream's details page does. Next Up and autoplay then work, and the queue stops at the first archived or missing episode. Before this, the page queued one episode from its light library list, which has no media sources: autoplay had nothing to play, and the second playback of an app session crashed in `PlaybackController.buildExoPlayerOptions` while matching the previous episode's audio language.
+
 ## Server wake and sleep
 
 Open **Server** in the main toolbar or Requests tabs. The configured build sends a Wake-on-LAN packet automatically on app foreground if the configured Jellyfin server is unreachable. **Wake server** sends it manually; **Wake automatically** toggles the foreground behavior. The TV must share the server's home LAN, and the server's Ethernet adapter must support and have magic-packet wake enabled.
