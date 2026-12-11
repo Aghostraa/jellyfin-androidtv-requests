@@ -11,4 +11,16 @@ class AppUpdaterTest : FunSpec({
 		AppUpdater.versionCode("2.0.0-rc.3") shouldBe 2000003
 		AppUpdater.versionCode("garbage") shouldBe null
 	}
+
+	test("a newer requests build ranks above an older one by number, not by text") {
+		val code = { name: String -> AppUpdater.versionCode("0.20.0-requests.$name")!! }
+		(code("12") > code("11")) shouldBe true
+		(code("10") > code("9")) shouldBe true
+	}
+
+	test("every requests build up to 99 has a higher version code than the one before") {
+		val codes = (1..99).map { AppUpdater.versionCode("0.20.0-requests.$it")!! }
+		codes.zipWithNext().all { (older, newer) -> newer > older } shouldBe true
+		codes.last() shouldBe 200099
+	}
 })

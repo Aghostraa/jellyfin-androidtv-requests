@@ -1,12 +1,21 @@
 name: Requests / Release
 
-# Publishes a signed APK as a GitHub Release whenever `requestsVersion` in app/build.gradle.kts
-# changes on main. Installed TVs check the latest release and offer the update.
+# Every merge to main publishes a signed APK as a new GitHub Release, by itself. Installed TVs check
+# the latest release and offer the update, so a merge reaches every TV within about 3 hours.
+#
+# The version is picked here, not committed: the base (e.g. 0.20.0) is read from `requestsVersionLiteral`
+# in app/build.gradle.kts, the number is the highest v<base>-requests.<N> tag plus one, and it is
+# passed to Gradle with -PrequestsVersion. Nothing is pushed back to main, so there is no loop.
+# Pushes that only change docs (`**.md`, `.github/ISSUE_TEMPLATE/**`) do not release.
+# The runs are queued one after the other (concurrency below), so two quick merges never clash.
 
 on:
   push:
     branches:
       - main
+    paths-ignore:
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
 
 permissions:
@@ -29,13 +38,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Read version
+      - name: Check next-version script
+        run: .github/scripts/test-next-requests-version.sh
+
+      - name: Pick version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -nE 's/^val requestsVersion = "([^"]+)"$/\1/p' app/build.gradle.kts)
+          literal=$(sed -nE 's/^val requestsVersionLiteral = "([^"]+)"$/\1/p' app/build.gradle.kts)
+          test -n "$literal"
+          version=$(git ls-remote --tags --refs origin 'refs/tags/v*-requests.*' | .github/scripts/next-requests-version.sh "$literal")
           test -n "$version"
+          echo "Next version: $version"
           echo "name=$version" >> "$GITHUB_OUTPUT"
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "Release v$version already exists, nothing to publish."
@@ -74,14 +89,23 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           SIGNING_KEY_ALIAS: jellyfin-requests
           SIGNING_KEY_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleRelease -PrequestsVersion="${{ steps.version.outputs.name }}"
 
       - name: Verify signature
         if: steps.version.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
         run: |
           apk=$(find app/build/outputs/apk/release -name '*.apk' | head -n1)
           test -n "$apk"
-          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)/apksigner
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          apksigner=$tools/apksigner
+          # The APK must carry the picked version, or the TVs would be offered the same update again.
+          badging=$("$tools/aapt2" dump badging "$apk" | sed -nE "s/^package:.* versionName='([^']+)'.*/\1/p")
+          if [ "$badging" != "$VERSION" ]; then
+            echo "::error::APK versionName is '$badging', expected '$VERSION'."
+            exit 1
+          fi
           actual=$("$apksigner" verify --print-certs "$apk" | sed -nE 's/.*certificate SHA-256 digest: ([0-9a-f]+).*/\1/p' | head -n1)
           if [ "$actual" != "$EXPECTED_CERT_SHA256" ]; then
             echo "::error::APK signed with unexpected certificate ($actual); TVs would reject the update."
