@@ -25,6 +25,7 @@ import org.jellyfin.androidtv.auth.repository.SessionRepository
 import org.jellyfin.androidtv.data.model.InfoItem
 import org.jellyfin.androidtv.data.service.BackgroundService
 import org.jellyfin.androidtv.databinding.FragmentFullDetailsBinding
+import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.TextUnderButton
 import org.jellyfin.androidtv.ui.itemdetail.MyDetailsOverviewRow
 import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
@@ -58,6 +59,7 @@ class SeriesDetailsFragment : Fragment() {
 	private val backgrounds by inject<BackgroundService>()
 	private val markdown by inject<MarkdownRenderer>()
 	private val playback by inject<PlaybackLauncher>()
+	private val userPreferences by inject<UserPreferences>()
 		private val cleanup by inject<MovieCleanupClient>()
 	private lateinit var rows: RowsSupportFragment
 	private lateinit var presenter: MyDetailsOverviewRowPresenter
@@ -96,7 +98,7 @@ class SeriesDetailsFragment : Fragment() {
 				is EpisodeCard -> if (!item.next) open(season, item.episode.number) else runTask {
 					if (!item.episode.isReleased()) throw BridgeFailure("This episode has not been released yet.")
 					val existing = local(item.episode.number, item.season)
-					if (playable(existing)) playback.launch(requireContext(), listOf(requireNotNull(existing)))
+					if (playable(existing)) playEpisode(requireNotNull(existing))
 					else chooseCatalogFile(title, true, item.season, item.episode.number)
 				}
 			}
@@ -237,11 +239,17 @@ class SeriesDetailsFragment : Fragment() {
 		val target = target()
 		val item = local(target.second, target.first)
 		when {
-			playable(item) -> playback.launch(requireContext(), listOf(requireNotNull(item)))
+			playable(item) -> playEpisode(requireNotNull(item))
 			statusSource != null -> navigation.navigate(Destinations.requests("player", bridgeJson.encodeToString(requireNotNull(statusSource))))
 			activeRequest != null -> navigation.navigate(Destinations.requests("downloads", "$activeRequest:watch"))
 			else -> chooseCatalogFile(title, true, target.first, target.second, skipEpisodes = if (episode >= 0) emptyList() else loadSeason(target.first).episodes.filter { watched(it.number, target.first) }.map { it.number }, findAvailable = episode < 0)
 		}
+	}
+	/** [localEpisodes] carry no media sources; the player needs the full items, and the next ones for autoplay. */
+	private suspend fun playEpisode(item: BaseItemDto) {
+		val queue = RequestLibrary(api).episodePlaybackQueue(item, userPreferences[UserPreferences.mediaQueuingEnabled])
+		if (queue.isEmpty()) throw BridgeFailure("This episode cannot be played yet.")
+		playback.launch(requireContext(), queue)
 	}
 	private fun markWatched() = runTask {
 		val entries = details?.episodes.orEmpty().filter { it.isReleased() && (episode < 0 || it.number == episode) }

@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
@@ -15,6 +16,7 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.PersonKind
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.LocationType
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.SortOrder
 
@@ -88,6 +90,19 @@ internal class RequestLibrary(private val api: ApiClient) {
 		seriesId = id, isMissing = false, enableUserData = true, fields = listOf(ItemFields.PATH, ItemFields.TAGS),
 	).content.items.sortedWith(compareBy({ it.parentIndexNumber ?: 0 }, { it.indexNumber ?: 0 }))
 
+	/**
+	 * The video queue for playing a library episode: that episode, then the following ones for autoplay
+	 * (as upstream's details page builds it), fetched with media sources so the player can pick streams.
+	 */
+	suspend fun episodePlaybackQueue(episode: BaseItemDto, queueNext: Boolean): List<BaseItemDto> {
+		val seriesId = episode.seriesId ?: return episodeQueue(episode.id, listOf(api.userLibraryApi.getItem(episode.id).content), false)
+		val items = api.tvShowsApi.getEpisodes(
+			seriesId = seriesId, startItemId = episode.id, isMissing = false, enableUserData = true,
+			limit = if (queueNext) EPISODE_QUEUE_LIMIT else 1, fields = ItemRepository.itemFields,
+		).content.items
+		return episodeQueue(episode.id, items, queueNext)
+	}
+
 	private var cachedIndex: Pair<Long, List<BaseItemDto>>? = null
 
 	suspend fun index(): List<BaseItemDto> {
@@ -116,6 +131,18 @@ internal class RequestLibrary(private val api: ApiClient) {
 
 internal fun BaseItemDto.provider(provider: String) =
 	providerIds?.entries?.firstOrNull { it.key.equals(provider, ignoreCase = true) }?.value
+
+private const val EPISODE_QUEUE_LIMIT = 150
+
+/**
+ * Queue from [start] onward. Every item needs its media sources: the player reads them before it asks the server
+ * for playback info, and an episode without them crashed the second playback of a session. The queue stops at the
+ * first episode that cannot play here (archived to a placeholder, missing), so autoplay never lands on it.
+ */
+internal fun episodeQueue(start: UUID, episodes: List<BaseItemDto>, queueNext: Boolean): List<BaseItemDto> =
+	episodes.dropWhile { it.id != start }
+		.takeWhile { !it.mediaSources.isNullOrEmpty() && !it.isArchivedMedia() && it.isPlaceHolder != true && it.locationType != LocationType.VIRTUAL }
+		.let { if (queueNext) it else it.take(1) }
 
 internal fun BaseItemDto.catalogKind() = if (type == BaseItemKind.SERIES) "series" else "movie"
 
