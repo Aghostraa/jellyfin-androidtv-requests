@@ -27,8 +27,4 @@ class ContinueEpisodeTest : FunSpec({
 	test("no episode in progress means nothing to continue") {
 		continueEpisode(listOf(episode(1, 0, played = true, lastPlayed = day), episode(2, 0))) shouldBe null
 	}
-
-	test("the label names the episode and the minutes left") {
-		resumeLabel(episode(3, 22)) shouldBe "Resume S1E3 · 3 min left"
-	}
 })

@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -135,6 +136,21 @@ internal fun Heading(label: String) = Text(
 	label, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
 	color = JellyfinTheme.colorScheme.listHeader, modifier = Modifier.padding(bottom = 8.dp),
 )
+
+/** A filter chip: the selected one keeps a brighter fill and an accent ring, apart from the focus gradient. */
+@Composable
+internal fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
+	val colors = JellyfinTheme.colorScheme
+	Button(
+		onClick = click,
+		modifier = modifier.defaultMinSize(minHeight = 44.dp)
+			.then(if (selected) Modifier.border(2.dp, MarqueeColors.Accent, RoundedCornerShape(50)) else Modifier)
+			.semantics { this.selected = selected },
+		colors = ButtonDefaults.colors(containerColor = if (selected) colors.buttonActive else colors.button, contentColor = colors.onButton),
+	) {
+		Text(if (selected) "✓ $label" else label, maxLines = 1)
+	}
+}
 
 @Composable
 internal fun Action(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, click: () -> Unit) {
