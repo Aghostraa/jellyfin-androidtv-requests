@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.base.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -57,7 +61,7 @@ import org.jellyfin.androidtv.ui.base.button.ButtonBase
 import org.jellyfin.androidtv.ui.shared.toolbar.ToolbarClock
 
 /** A labelled action: a pill on the page, a line in More or in the episode panel. */
-internal data class PillAction(val label: String, val detail: String? = null, val run: () -> Unit)
+internal data class PillAction(val label: String, val detail: String? = null, val icon: Int? = null, val run: () -> Unit)
 
 internal data class SeasonTab(val number: Int, val name: String, val caption: String)
 
@@ -128,8 +132,8 @@ internal fun SeriesPage(ui: SeriesPageUi?, sheet: SheetUi?, focusRow: Int, callb
 		}
 		if (ui == null) return@Box
 
-		val selectedTab = tabs.getOrPut(ui.selectedSeason) { FocusRequester() }
-		val landing = rows.getOrPut(ui.landing) { FocusRequester() }
+		val selectedTab = remember(ui.selectedSeason) { tabs.getOrPut(ui.selectedSeason) { FocusRequester() } }
+		val landing = remember(ui.landing) { rows.getOrPut(ui.landing) { FocusRequester() } }
 		LaunchedEffect(Unit) { runCatching { primary.requestFocus() }; started = true }
 		// Back from the panel puts focus back on the row that opened it
 		LaunchedEffect(focusRow, sheet == null) {
@@ -141,10 +145,10 @@ internal fun SeriesPage(ui: SeriesPageUi?, sheet: SheetUi?, focusRow: Int, callb
 			if (zone == Zone.Rows) runCatching { selectedTab.requestFocus() } else runCatching { primary.requestFocus() }
 		}
 
-		Column(Modifier.fillMaxSize().padding(start = Edge, end = Edge, top = 75.dp, bottom = 27.dp)) {
+		Column(Modifier.fillMaxSize().padding(start = Edge, end = Edge, top = 66.dp, bottom = 27.dp)) {
 			// Header
 			Text(ui.title, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, color = MarqueeColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-			Spacer(Modifier.height(9.dp))
+			Spacer(Modifier.height(4.dp))
 			Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
 				ui.meta.forEachIndexed { index, part ->
 					Text(part, fontSize = 12.sp, color = if (index == 0 && part.startsWith("★")) MarqueeColors.Text else MarqueeColors.Muted, fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
@@ -157,33 +161,33 @@ internal fun SeriesPage(ui: SeriesPageUi?, sheet: SheetUi?, focusRow: Int, callb
 			// Actions: the wide primary, labelled secondaries, More
 			Row(Modifier.onFocusChanged { if (it.hasFocus) zone = Zone.Actions }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
 				val down = Modifier.focusProperties { this.down = selectedTab }
-				Pill(ui.primary.title, ui.primary.detail, down.focusRequester(primary), enabled = ui.primaryEnabled, wide = true, click = callbacks.primary)
-				ui.actions.forEach { Pill(it.label, it.detail, down, click = it.run) }
+				Pill(ui.primary.title, ui.primary.detail, down.focusRequester(primary), icon = R.drawable.ic_play, enabled = ui.primaryEnabled, wide = true, click = callbacks.primary)
+				ui.actions.forEach { Pill(it.label, it.detail, down, icon = it.icon, click = it.run) }
 				Pill("⋯", null, down.focusRequester(more), click = callbacks.more)
 			}
-			Spacer(Modifier.height(18.dp))
+			Spacer(Modifier.height(27.dp))
 			// Season tabs: ←/→ switches the list in place
 			Row(
 				Modifier.horizontalScroll(rememberScrollState()).onFocusChanged { if (it.hasFocus) zone = Zone.Tabs },
 				horizontalArrangement = Arrangement.spacedBy(7.dp),
 			) {
 				ui.tabs.forEach { tab ->
-					val requester = tabs.getOrPut(tab.number) { FocusRequester() }
+					val requester = remember(tab.number) { tabs.getOrPut(tab.number) { FocusRequester() } }
 					SeasonTabView(tab, tab.number == ui.selectedSeason, Modifier.focusRequester(requester).focusProperties { up = primary; down = landing }) {
 						if (tab.number != ui.selectedSeason) callbacks.selectSeason(tab.number)
 					}
 				}
 			}
-			Spacer(Modifier.height(11.dp))
+			Spacer(Modifier.height(4.dp))
 			// Episodes: a compact list; the focused row's still on the right
 			Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
 				Column(
 					Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).onFocusChanged { if (it.hasFocus) zone = Zone.Rows },
-					verticalArrangement = Arrangement.spacedBy(3.dp),
+					verticalArrangement = Arrangement.spacedBy(0.dp),
 				) {
 					if (ui.loadingRows) Text("Loading episodes…", fontSize = 12.sp, color = MarqueeColors.Muted, modifier = Modifier.padding(10.dp))
 					ui.rows.forEachIndexed { index, row ->
-						val requester = rows.getOrPut(row.number) { FocusRequester() }
+						val requester = remember(row.number) { rows.getOrPut(row.number) { FocusRequester() } }
 						EpisodeRowView(
 							row,
 							Modifier.focusRequester(requester).then(if (index == 0) Modifier.focusProperties { up = selectedTab } else Modifier),
@@ -218,14 +222,18 @@ private fun MetaPill(label: String) = Text(
 )
 
 @Composable
-private fun Pill(label: String, detail: String?, modifier: Modifier = Modifier, enabled: Boolean = true, wide: Boolean = false, click: () -> Unit) {
+private fun Pill(label: String, detail: String?, modifier: Modifier = Modifier, icon: Int? = null, enabled: Boolean = true, wide: Boolean = false, click: () -> Unit) {
 	ButtonBase(onClick = click, modifier = modifier.height(36.dp), enabled = enabled, shape = PillShape) {
-		Column(
-			Modifier.align(Alignment.Center).padding(horizontal = if (label == "⋯") 13.dp else 15.dp).then(if (wide) Modifier.widthIn(min = 150.dp) else Modifier),
-			verticalArrangement = Arrangement.Center,
+		Row(
+			Modifier.align(Alignment.Center).padding(horizontal = if (label == "⋯") 13.dp else 15.dp).then(if (wide) Modifier.widthIn(min = 120.dp) else Modifier),
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(8.dp),
 		) {
-			Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-			if (detail != null) Text(detail, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+			if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(if (wide) 13.dp else 12.dp))
+			Column(verticalArrangement = Arrangement.Center) {
+				Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+				if (detail != null) Text(detail, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+			}
 		}
 	}
 }
@@ -241,13 +249,17 @@ private fun SeasonTabView(tab: SeasonTab, selected: Boolean, modifier: Modifier,
 			// Focus gets the pill fill; the selected season keeps the accent bar
 			.background(if (focused) Color(0x38FFFFFF) else Color.Transparent, PillShape)
 			.then(if (focused) Modifier.border(2.dp, Ring, PillShape) else Modifier)
-			.padding(horizontal = 13.dp, vertical = 6.dp),
+			.padding(start = 13.dp, end = 13.dp, top = 5.dp, bottom = 3.dp),
 	) {
-		Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-			Text(tab.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (selected || focused) MarqueeColors.Text else MarqueeColors.Muted, maxLines = 1)
-			Text(tab.caption, fontSize = 12.sp, color = if (selected || focused) MarqueeColors.Text else MarqueeColors.Muted, maxLines = 1)
+		// Intrinsic width: in the scrolling row fillMaxWidth alone would have no bound and draw no bar
+		Column(Modifier.width(IntrinsicSize.Max)) {
+			Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+				Text(tab.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (selected || focused) MarqueeColors.Text else MarqueeColors.Muted, maxLines = 1)
+				Text(tab.caption, fontSize = 12.sp, color = if (selected || focused) MarqueeColors.Text else MarqueeColors.Muted, maxLines = 1)
+			}
+			Spacer(Modifier.height(4.dp))
+			Box(Modifier.fillMaxWidth().height(2.dp).background(if (selected) MarqueeColors.Accent else Color.Transparent, RoundedCornerShape(1.dp)))
 		}
-		if (selected) Box(Modifier.align(Alignment.BottomCenter).padding(top = 30.dp).fillMaxWidth().height(2.dp).background(MarqueeColors.Accent, RoundedCornerShape(1.dp)))
 	}
 }
 
@@ -277,7 +289,7 @@ private fun EpisodeRowView(row: EpisodeRow, modifier: Modifier, onFocus: () -> U
 			Text(row.title, fontSize = 12.sp, color = if (row.state == EpisodeState.Watched) MarqueeColors.Muted else MarqueeColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
 			StateText(row)
 		}
-		if (row.download) SmallPill("↓ Download") { callbacks.download(row) }
+		if (row.download) SmallPill("Download") { callbacks.download(row) }
 	}
 }
 
@@ -294,8 +306,11 @@ private fun RowScope.StateText(row: EpisodeRow) {
 
 @Composable
 private fun SmallPill(label: String, click: () -> Unit) {
-	ButtonBase(onClick = click, modifier = Modifier.height(26.dp), shape = PillShape) {
-		Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.align(Alignment.Center).padding(horizontal = 9.dp))
+	ButtonBase(onClick = click, modifier = Modifier.height(22.dp), shape = PillShape) {
+		Row(Modifier.align(Alignment.Center).padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+			Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(10.dp))
+			Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+		}
 	}
 }
 

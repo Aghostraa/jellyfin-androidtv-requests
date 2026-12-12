@@ -181,9 +181,9 @@ class SeriesDetailsFragment : Fragment() {
 			// Caught up still answers OK with "You're caught up", as today
 			primaryEnabled = true,
 			actions = listOfNotNull(
-				nextSeason?.let { next -> PillAction("Download next season") { downloadSeason(next.number) } },
-				PillAction("Download next episodes") { runTask { val t = target(); chooseCatalogFile(title, false, t.first, t.second, findAvailable = true) } },
-				PillAction("Downloads") { navigation.navigate(Destinations.requests("downloads")) },
+				nextSeason?.let { next -> PillAction("Download next season", icon = R.drawable.ic_download) { downloadSeason(next.number) } },
+				PillAction("Download next episodes", icon = R.drawable.ic_download) { runTask { val t = target(); chooseCatalogFile(title, false, t.first, t.second, findAvailable = true) } },
+				PillAction("Downloads", icon = R.drawable.ic_download) { navigation.navigate(Destinations.requests("downloads")) },
 			),
 			tabs = title.seasonCards.sortedBy { it.number }.map { card ->
 				val known = seasonCache[card.number]?.episodes

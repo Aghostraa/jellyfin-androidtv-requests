@@ -28,10 +28,12 @@ class RequestsPreviewActivity : FragmentActivity() {
 				val prefs = remember { RequestPreferences(applicationContext, "visual-preview") }
 				var ready by remember { mutableStateOf(false) }
 				LaunchedEffect(Unit) {
-					prefs.save(BridgeConnection.parse("http://100.64.10.21:18791", "visual-preview-key-00000000000000"))
+					// The fixture bridge URL is plain HTTP, which parse() refuses: keep the other modes alive.
+					runCatching { prefs.save(BridgeConnection.parse("http://100.64.10.21:18791", "visual-preview-key-00000000000000")) }
 					ready = true
 				}
 				when (intent.getStringExtra("mode")) {
+					"series", "series-panel", "series-more", "settings", "chips" -> SeriesPreview(intent.getStringExtra("mode")!!, intent.getStringExtra("art"))
 					"player" -> if (ready) DownloadPlayer(WatchSource("preview", "Fullscreen playback check"),
 						prefs, RequestLibrary(api), navigation, this)
 					else -> Column(Modifier.fillMaxSize().background(JellyfinTheme.colorScheme.background)) {
