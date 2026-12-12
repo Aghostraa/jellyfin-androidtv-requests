@@ -120,6 +120,7 @@ class RequestsFragment : Fragment() {
 		val connection = rememberAction()
 		val first = remember { FocusRequester() }
 		val content = remember { FocusRequester() }
+		val activeChip = remember { FocusRequester() }
 		val topLevel = page in RequestTopLevelPages
 		LaunchedEffect(Unit) {
 			connection.execute {
@@ -132,7 +133,8 @@ class RequestsFragment : Fragment() {
 		LaunchedEffect(client) {
 			if (topLevel && client != null) {
 				withFrameNanos { }
-				runCatching { content.requestFocus() }
+				// My library starts on its active filter chip, also after Back from a title (S25)
+				if (page != "collections" || runCatching { activeChip.requestFocus() }.isFailure) runCatching { content.requestFocus() }
 			}
 		}
 		Column(Modifier.fillMaxSize().background(JellyfinTheme.colorScheme.background)) {
@@ -142,7 +144,7 @@ class RequestsFragment : Fragment() {
 			val bridge = client
 			Box(Modifier.fillMaxSize().focusRequester(content).focusGroup()) { when {
 				page == "settings" -> Settings(prefs, bridge) { client = it }
-				page == "collections" -> Collections(library, bridge, prefs, data)
+				page == "collections" -> Collections(library, bridge, prefs, data, activeChip)
 				page == "directors" -> Directors(library, prefs)
 				page == "power" -> ServerPowerScreen(requireContext(), bridge, viewLifecycleOwner)
 				bridge == null && !connection.busy -> Text("Connect the download bridge in Bridge settings.", modifier = Modifier.padding(48.dp))
@@ -654,7 +656,7 @@ class RequestsFragment : Fragment() {
 	}
 
 	@Composable
-	private fun Collections(library: RequestLibrary, bridge: BridgeClient?, prefs: RequestPreferences, initialKind: String?) {
+	private fun Collections(library: RequestLibrary, bridge: BridgeClient?, prefs: RequestPreferences, initialKind: String?, activeChip: FocusRequester) {
 		var index by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
 		var kind by rememberSaveable { mutableStateOf(if (initialKind == "series") "series" else "movie") }
 		var sort by rememberSaveable { mutableStateOf(LibrarySort.RECENT) }
@@ -693,8 +695,9 @@ class RequestsFragment : Fragment() {
 		LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
 			item {
 				Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					Action("Movies") { kind = "movie" }
-					Action("Series") { kind = "series" }
+					libraryChips(kind).forEach { chip ->
+						Chip(chip.label, chip.selected, if (chip.kind == libraryFocusChip(kind)) Modifier.focusRequester(activeChip) else Modifier) { kind = chip.kind }
+					}
 					Action("Sort: ${sort.label}") { sort = LibrarySort.entries[(sort.ordinal + 1) % LibrarySort.entries.size] }
 					Action("Directors") { open("directors") }
 				}

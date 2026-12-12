@@ -1,18 +1,17 @@
 package org.jellyfin.androidtv.ui.requests
 
-import android.content.Context
+import android.content.ActivityNotFoundException
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import android.app.AlertDialog
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.Fragment
-import androidx.leanback.app.RowsSupportFragment
-import androidx.leanback.widget.ClassPresenterSelector
-import androidx.leanback.widget.HeaderItem
-import androidx.leanback.widget.ListRow
-import androidx.leanback.widget.ListRowPresenter
-import androidx.leanback.widget.Row
+import androidx.fragment.compose.content
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -23,125 +22,101 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.repository.SessionRepository
-import org.jellyfin.androidtv.data.model.InfoItem
 import org.jellyfin.androidtv.data.service.BackgroundService
-import org.jellyfin.androidtv.databinding.FragmentFullDetailsBinding
 import org.jellyfin.androidtv.preference.UserPreferences
-import org.jellyfin.androidtv.ui.TextUnderButton
-import org.jellyfin.androidtv.ui.itemdetail.MyDetailsOverviewRow
-import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.playback.PlaybackLauncher
-import org.jellyfin.androidtv.ui.presentation.CardPresenter
-import org.jellyfin.androidtv.ui.presentation.CustomListRowPresenter
-import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
-import org.jellyfin.androidtv.ui.presentation.MyDetailsOverviewRowPresenter
-import org.jellyfin.androidtv.util.MarkdownRenderer
-import org.jellyfin.androidtv.util.apiclient.JellyfinImage
-import org.jellyfin.androidtv.util.apiclient.JellyfinImageSource
-import org.jellyfin.androidtv.util.dp
+import org.jellyfin.androidtv.util.sdk.TrailerUtils
 import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.extensions.userLibraryApi
+import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
+import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
-import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.ImageType
+import org.jellyfin.sdk.model.api.LocationType
 import org.koin.android.ext.android.inject
 import java.time.LocalDate
+import java.util.Locale
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import org.jellyfin.androidtv.constant.ImageType as RowImageType
 
-/** Complete catalog seasons/episodes, presented with the app's native details and cards. */
+/**
+ * The series page (S25, mockup A): header, labelled pill actions, season tabs that switch in place, a compact episode
+ * list with the focused episode's still, and the episode panel on Menu or long-press. A route to an episode or a season
+ * lands here with that season selected and that episode focused: there is no season or episode page.
+ */
 class SeriesDetailsFragment : Fragment() {
 	private val api by inject<ApiClient>()
 	private val sessions by inject<SessionRepository>()
 	private val navigation by inject<NavigationRepository>()
 	private val backgrounds by inject<BackgroundService>()
-	private val markdown by inject<MarkdownRenderer>()
 	private val playback by inject<PlaybackLauncher>()
 	private val userPreferences by inject<UserPreferences>()
-		private val cleanup by inject<MovieCleanupClient>()
-	private lateinit var rows: RowsSupportFragment
-	private lateinit var presenter: MyDetailsOverviewRowPresenter
-	private lateinit var adapter: MutableObjectAdapter<Row>
+	private val cleanup by inject<MovieCleanupClient>()
 	private lateinit var prefs: RequestPreferences
 	private lateinit var client: BridgeClient
 	private lateinit var title: CatalogTitle
-	private var season = -1
-	private var episode = -1
+	private var focus = SeriesFocus()
+	private var selectedSeason = -1
 	private var localSeries: BaseItemDto? = null
 	private var localEpisodes = emptyList<BaseItemDto>()
-	private var details: CatalogSeasonDetails? = null
 	private var busy = false
 	private var loaded = false
-	private var initialFocus = true
-	private var playButton: TextUnderButton? = null
+	private var statusText: String? = null
+	private var primaryKind = PrimaryKind.Download
+	private var primaryTarget: Pair<Int, Int>? = null
 	private var statusSource: WatchSource? = null
 	private var activeRequest: String? = null
-	private var nextEpisode: Pair<Int, CatalogEpisode>? = null
 	private val seasonCache = mutableMapOf<Int, CatalogSeasonDetails>()
-	/** On the series page, the season whose episodes show below the seasons (one-page series flow). */
-	private var browseSeason = -1
-	private val browseCards by lazy { MutableObjectAdapter<Any>(CardPresenter(true, 200)) }
+	private var panelFor: Pair<Int, Int>? = null
+	private var panelItem: BaseItemDto? = null
+	private var versionIndex = 0
+	private var chapters = false
 
-	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?) = FragmentFullDetailsBinding.inflate(inflater, container, false).root
+	private var ui by mutableStateOf<SeriesPageUi?>(null)
+	private var sheet by mutableStateOf<SheetUi?>(null)
+	private var focusRow by mutableIntStateOf(-1)
 
-	override fun onViewCreated(view: View, state: Bundle?) {
-		rows = RowsSupportFragment()
-		childFragmentManager.beginTransaction().replace(R.id.rowsFragment, rows).commitNow()
-		presenter = MyDetailsOverviewRowPresenter(markdown)
-		adapter = MutableObjectAdapter(ClassPresenterSelector().apply {
-			addClassPresenter(MyDetailsOverviewRow::class.java, presenter)
-			addClassPresenter(ListRow::class.java, CustomListRowPresenter(10.dp(requireContext())))
-		})
-		rows.adapter = adapter
-		rows.setOnItemViewClickedListener { _, item, _, _ ->
-			when (item) {
-				is SeasonCard -> open(item.season.number)
-				// On the series page and for the next episode, an episode plays (or is fetched to watch) in one click
-				is EpisodeCard -> if (!item.next && season >= 0) open(season, item.episode.number) else runTask {
-					if (!item.episode.isReleased()) throw BridgeFailure("This episode has not been released yet.")
-					val existing = local(item.episode.number, item.season)
-					if (playable(existing)) playEpisode(requireNotNull(existing))
-					else chooseCatalogFile(title, true, item.season, item.episode.number)
-				}
-			}
+	override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?) = content {
+		RequestTheme {
+			SeriesPage(ui, sheet, focusRow, SeriesPageCallbacks(
+				primary = { if (!busy) continueWatching() },
+				more = { openMore() },
+				selectSeason = ::selectSeason,
+				play = { if (!busy) playRow(it.season, it.number) },
+				download = { row -> runTask { requireReleased(row.season, row.number); chooseCatalogFile(title, false, row.season, row.number, single = true) } },
+				panel = { openPanel(it.season, it.number) },
+				closeSheet = ::closeSheet,
+			))
 		}
-		rows.setOnItemViewSelectedListener { _, item, _, _ ->
-			if (item is SeasonCard && season < 0 && item.season.number != browseSeason) browse(item.season.number)
-		}
+	}
+
+	override fun onViewCreated(view: android.view.View, state: Bundle?) {
 		runTask {
 			val session = sessions.currentSession.value ?: throw BridgeFailure("Sign in to Jellyfin first.")
 			prefs = RequestPreferences(requireContext(), "${session.serverId}/${session.userId}")
 			val library = RequestLibrary(api)
 			val id = arguments?.getString("libraryId")?.let(UUID::fromString)
-			season = requireArguments().getInt("season", -1)
-			episode = requireArguments().getInt("episode", -1)
-			if (id != null) {
-				val item = api.userLibraryApi.getItem(id).content
-				if (season < 0 && item.type == BaseItemKind.SEASON) season = item.indexNumber ?: -1
-				if (item.type == BaseItemKind.EPISODE) {
-					season = item.parentIndexNumber ?: -1; episode = item.indexNumber ?: -1
-				}
-			}
+			val routed = id?.let { api.userLibraryApi.getItem(it).content }
+			focus = seriesFocus(requireArguments().getInt("season", -1), requireArguments().getInt("episode", -1), routed)
 			try {
 				client = BridgeClient(prefs.connection() ?: throw BridgeFailure("Connect the download bridge in Requests settings."))
 				val seed = arguments?.getString("data")?.let { bridgeJson.decodeFromString<CatalogTitle>(it) } ?: library.catalogTitle(requireNotNull(id))
 				title = client.post("catalog/detail", seed.body())
-				localSeries = library.index().owned(title)
+				localSeries = library.index().owned(title)?.let { runCatching { api.userLibraryApi.getItem(it.id).content }.getOrDefault(it) }
 				refreshLocal()
-				if (season >= 0) details = loadSeason(season)
-				if (episode >= 0) prepareNext()
-				if (season < 0) browseSeason = runCatching { target().first }.getOrNull()
+				primaryTarget = runCatching { target(resume = true) }.getOrNull()
+				selectedSeason = focus.season.takeIf { number -> title.seasonCards.any { it.number == number } }
+					?: primaryTarget?.first
 					?: title.seasonCards.map { it.number }.sorted().let { numbers -> numbers.firstOrNull { it > 0 } ?: numbers.firstOrNull() ?: -1 }
-				if (browseSeason >= 0) runCatching { loadSeason(browseSeason) }
+				if (selectedSeason >= 0) runCatching { loadSeason(selectedSeason) }
+				primaryKind = localPrimaryKind()
 				loaded = true
 				render()
 			} catch (error: CancellationException) { throw error
 			} catch (error: Exception) {
+				// Without the bridge there is no catalog to draw this page from: the native page is the fallback (tower A1)
 				if (id != null) { navigation.navigate(Destinations.nativeItemDetails(id), true); throw error }
 				throw error
 			}
@@ -150,7 +125,9 @@ class SeriesDetailsFragment : Fragment() {
 			viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
 				if (loaded) { refreshLocal(); render() }
 				while (true) {
-					if (loaded && !busy) try { updateStatus() } catch (error: CancellationException) { throw error } catch (_: Exception) { presenter.viewHolder?.setInfoValue1("Status unavailable · open Downloads to retry") }
+					if (loaded && !busy) try { updateStatus() } catch (error: CancellationException) { throw error } catch (_: Exception) {
+						statusText = "Status unavailable · open Downloads to retry"; render()
+					}
 					delay(4_000)
 				}
 			}
@@ -166,119 +143,103 @@ class SeriesDetailsFragment : Fragment() {
 	private suspend fun loadSeason(number: Int): CatalogSeasonDetails = seasonCache.getOrPutSuspend(number) {
 		client.post("catalog/season", buildJsonObject { for ((key, value) in title.body()) put(key, value); put("season", number) })
 	}
-	private suspend fun prepareNext() {
-		nextEpisode = details?.episodes?.firstOrNull { it.number > episode }?.let { season to it }
-		if (nextEpisode == null) {
-			val next = title.seasonCards.firstOrNull { it.number > season } ?: return
-			nextEpisode = loadSeason(next.number).episodes.firstOrNull()?.let { next.number to it }
-		}
+	private fun local(number: Int, s: Int) = localEpisodes.firstOrNull { it.parentIndexNumber == s && it.indexNumber == number }
+	private fun watched(number: Int, s: Int) = local(number, s)?.userData?.played ?: (prefs.read("episode-watched/${title.tmdbId}/$s/$number") == "true")
+	private fun playable(item: BaseItemDto?) = item != null && !item.isArchivedMedia() && item.isPlaceHolder != true && item.locationType != LocationType.VIRTUAL
+	private fun entry(s: Int, e: Int) = seasonCache[s]?.episodes?.firstOrNull { it.number == e }
+	private fun requireReleased(s: Int, e: Int) { if (entry(s, e)?.isReleased() != true && !playable(local(e, s))) throw BridgeFailure("This episode has not been released yet.") }
+
+	private fun localPrimaryKind(): PrimaryKind {
+		val target = primaryTarget
+		val owned = target?.let { local(it.second, it.first) }
+		val resume = resumeEpisode()?.takeIf { it.id == owned?.id }
+		return primaryKind(resume != null, playable(owned), statusSource != null, activeRequest != null, target != null)
 	}
-	private fun local(number: Int, s: Int = season) = localEpisodes.firstOrNull { it.parentIndexNumber == s && it.indexNumber == number }
-	private fun watched(number: Int, s: Int = season) = local(number, s)?.userData?.played ?: (prefs.read("episode-watched/${title.tmdbId}/$s/$number") == "true")
-	private fun playable(item: BaseItemDto?) = item != null && !item.isArchivedMedia() && item.isPlaceHolder != true && item.locationType != org.jellyfin.sdk.model.api.LocationType.VIRTUAL
-	private fun selected() = details?.episodes?.firstOrNull { it.number == episode }
 
 	private fun render() {
+		if (!loaded) return
 		backgrounds.setCatalogBackdrop(title.backdropUrl)
-		val ep = selected()
-		val summary = ep?.overview ?: details?.season?.overview?.takeIf { it.isNotBlank() } ?: title.overview
-		val heading = ep?.let { "${it.number}. ${it.name}" } ?: details?.season?.name ?: title.title
-		val item = catalogItem(title).copy(name = heading, type = if (episode >= 0) BaseItemKind.EPISODE else if (season >= 0) BaseItemKind.SEASON else BaseItemKind.SERIES,
-			premiereDate = (ep?.airDate ?: details?.season?.airDate ?: title.releaseDate)?.let { runCatching { LocalDate.parse(it).atStartOfDay() }.getOrNull() },
-			runTimeTicks = ep?.runtimeMinutes?.toLong()?.times(600_000_000L),
-			productionYear = (ep?.airDate ?: details?.season?.airDate)?.take(4)?.toIntOrNull() ?: title.year)
-		val row = MyDetailsOverviewRow(item, imageDrawable = ep?.stillUrl ?: details?.season?.posterUrl ?: title.posterUrl, summary = summary,
-			infoItem1 = InfoItem("Availability", "Checking…"), infoItem2 = InfoItem(if (season >= 0) title.title else "Seasons", if (episode >= 0) "S$season · E$episode" else if (season >= 0) "${details?.episodes?.size ?: 0} episodes" else "${title.seasonCards.size}"))
-		val play = button(R.drawable.ic_play, if (episode >= 0) "Play / download & watch" else "Continue watching") { continueWatching() }
-		playButton = play
-		play.isEnabled = (ep?.let { it.isReleased() || playable(local(it.number)) }) ?: (season < 0 || details?.episodes?.any { it.isReleased() } == true)
-		row.addAction(play)
-		row.addAction(button(R.drawable.ic_download, if (episode >= 0) "Download from here" else if (season >= 0) "Download season" else "Download next episodes") {
-			runTask { val target = target(wholeSeason = season >= 0 && episode < 0); chooseCatalogFile(title, false, target.first, target.second, findAvailable = episode < 0) }
-		})
-		if (episode >= 0) {
-			row.addAction(button(R.drawable.ic_download, "Download this episode") { runTask { requireReleased(); chooseCatalogFile(title, false, season, episode, single = true) } })
-		}
-		if (season >= 0) {
-			row.addAction(button(R.drawable.ic_check, if (episode >= 0 && watched(episode)) "Mark unwatched" else if (episode >= 0) "Mark watched & clean up" else if (details?.episodes?.filter { it.isReleased() }?.takeIf { it.isNotEmpty() }?.all { watched(it.number) } == true) "Mark season unwatched" else "Mark season watched & clean up") { markWatched() })
-			row.addAction(button(R.drawable.ic_delete, "Clean up watched episodes") { cleanWatched() })
-			val previous = title.seasonCards.lastOrNull { it.number in 1 until season }
-			if (previous != null) row.addAction(button(R.drawable.ic_delete, "Clean up previous season") { cleanWatched(previous.number) })
-			val next = title.seasonCards.firstOrNull { it.number > season }
-			if (next != null) row.addAction(button(R.drawable.ic_download, "Download next season") { runTask {
-				val first = loadSeason(next.number).episodes.firstOrNull { it.isReleased() } ?: throw BridgeFailure("No episodes released yet.")
-				chooseCatalogFile(title, false, next.number, first.number, findAvailable = true)
-			} })
-		}
-		row.addAction(button(R.drawable.ic_download, "Downloads") { navigation.navigate(Destinations.requests("downloads")) })
-		adapter.clear(); adapter.add(row)
-		val cards = MutableObjectAdapter<Any>(CardPresenter(true, if (season < 0) 140 else 200))
-		if (season < 0) {
-			title.seasonCards.sortedBy { it.number }.forEach { card -> cards.add(SeasonCard(title, card, localEpisodes.any { it.parentIndexNumber == card.number && playable(it) })) }
-			adapter.add(ListRow(HeaderItem("Seasons · open one to manage it"), cards))
-			if (browseSeason >= 0) {
-				fillBrowse()
-				adapter.add(ListRow(HeaderItem(browseHeader()), browseCards))
-			}
-		} else if (episode < 0) {
-			// Catalog rows are permanent; local items only supply playback and watched state.
-			details?.episodes?.sortedBy { it.number }?.forEach { entry -> cards.add(EpisodeCard(title, season, entry, playable(local(entry.number)), watched(entry.number))) }
-			adapter.add(ListRow(HeaderItem("Episodes"), cards))
-		} else {
-			nextEpisode?.let { (s, next) ->
-				cards.add(EpisodeCard(title, s, next, playable(local(next.number, s)), watched(next.number, s), next = true))
-				adapter.add(ListRow(HeaderItem("Next episode · play or download remaining episodes"), cards))
-			}
-		}
-		if (initialFocus) { initialFocus = false; view?.post { play.requestFocus(); selectBrowsedSeason() } }
+		val details = seasonCache[selectedSeason]
+		val target = primaryTarget
+		val targetEntry = target?.let { entry(it.first, it.second) }
+		val minutes = target?.let { local(it.second, it.first) }?.let(::episodeMinutesLeft)
+		val primary = primaryLabel(primaryKind, target?.first, target?.second, targetEntry?.name, minutes)
+		val rows = details?.episodes.orEmpty().sortedBy { it.number }.map { episode -> row(selectedSeason, episode) }
+		val series = localSeries
+		val nextSeason = title.seasonCards.filter { it.number > selectedSeason }.minByOrNull { it.number }
+		ui = SeriesPageUi(
+			title = title.title,
+			meta = listOfNotNull(
+				title.rating.takeIf { it > 0 }?.let { String.format(Locale.US, "★ %.1f", it) },
+				title.year?.toString(),
+				title.genres.takeIf { it.isNotEmpty() }?.joinToString(" / "),
+				"${title.seasonCards.count { it.number > 0 }} seasons".takeIf { title.seasonCards.count { it.number > 0 } > 1 },
+			),
+			pills = listOfNotNull(series?.officialRating, series?.status, statusText),
+			description = details?.season?.overview?.takeIf { it.isNotBlank() } ?: title.overview,
+			primary = primary,
+			// Caught up still answers OK with "You're caught up", as today
+			primaryEnabled = true,
+			actions = listOfNotNull(
+				nextSeason?.let { next -> PillAction("Download next season", icon = R.drawable.ic_download) { downloadSeason(next.number) } },
+				PillAction("Download next episodes", icon = R.drawable.ic_download) { runTask { val t = target(); chooseCatalogFile(title, false, t.first, t.second, findAvailable = true) } },
+				PillAction("Downloads", icon = R.drawable.ic_download) { navigation.navigate(Destinations.requests("downloads")) },
+			),
+			tabs = title.seasonCards.sortedBy { it.number }.map { card ->
+				val known = seasonCache[card.number]?.episodes
+				val count = known?.size ?: card.episodeCount
+				val seen = known?.count { watched(it.number, card.number) } ?: localEpisodes.count { it.parentIndexNumber == card.number && it.userData?.played == true }
+				SeasonTab(card.number, card.name, seasonTabCaption(count, seen, localEpisodes.any { it.parentIndexNumber == card.number && playable(it) }))
+			},
+			selectedSeason = selectedSeason,
+			rows = rows,
+			landing = landingEpisode(rows.map { it.number to it.state }, if (focus.season == selectedSeason) focus.episode else -1),
+			loadingRows = details == null,
+		)
 	}
 
-	private fun browseHeader() = "${title.seasonCards.firstOrNull { it.number == browseSeason }?.name ?: "Season $browseSeason"} · play or download an episode"
-	private fun browseCard(number: Int, entry: CatalogEpisode) = local(entry.number, number).let { item ->
-		EpisodeCard(title, number, entry, playable(item), watched(entry.number, number), local = item)
+	private fun row(s: Int, episode: CatalogEpisode): EpisodeRow {
+		val item = local(episode.number, s)
+		val minutes = item?.let(::episodeMinutesLeft)
+		val state = episodeState(watched(episode.number, s), minutes, primaryTarget == (s to episode.number), playable(item), episode.isReleased())
+		val stateLabel = episodeStateLabel(state, minutes, episode.airDate)
+		val library = when {
+			playable(item) -> "Ready to play · in your library"
+			!episode.isReleased() -> "Upcoming"
+			else -> "Not downloaded"
+		}
+		return EpisodeRow(
+			season = s, number = episode.number, title = episode.name, state = state, stateLabel = stateLabel,
+			stillUrl = episode.stillUrl ?: title.backdropUrl,
+			caption = listOfNotNull(episode.airDate, episode.runtimeMinutes?.let { "$it min" }, library).joinToString(" · "),
+			download = !playable(item) && episode.isReleased() && state != EpisodeState.Watched,
+		)
 	}
-	private fun fillBrowse() {
-		val entries = seasonCache[browseSeason]?.episodes ?: return
-		browseCards.replaceAll(entries.sortedBy { it.number }.map { browseCard(browseSeason, it) }, areItemsTheSame = { old, new ->
-			(old as? EpisodeCard)?.itemId == (new as? EpisodeCard)?.itemId
-		}, areContentsTheSame = { _, _ -> false })
-	}
-	/** Shows a season's episodes below the seasons, without leaving the page. */
-	private fun browse(number: Int) {
-		browseSeason = number
+
+	private fun selectSeason(number: Int) {
+		selectedSeason = number
+		render()
 		viewLifecycleOwner.lifecycleScope.launch {
 			try { loadSeason(number) } catch (error: CancellationException) { throw error } catch (_: Exception) { return@launch }
-			if (browseSeason != number) return@launch
-			fillBrowse()
-			val index = (0 until adapter.size()).firstOrNull { (adapter.get(it) as? ListRow)?.adapter === browseCards }
-			if (index != null) adapter.set(index, ListRow(HeaderItem(browseHeader()), browseCards))
-			else adapter.add(ListRow(HeaderItem(browseHeader()), browseCards))
+			if (selectedSeason == number) render()
 		}
 	}
-	/** The seasons row starts on the season the viewer is in, so its episodes match what shows below. */
-	private fun selectBrowsedSeason() {
-		if (season >= 0 || browseSeason < 0) return
-		val index = title.seasonCards.sortedBy { it.number }.indexOfFirst { it.number == browseSeason }.takeIf { it >= 0 } ?: return
-		(rows.getRowViewHolder(1) as? ListRowPresenter.ViewHolder)?.gridView?.selectedPosition = index
-	}
 
-	private fun requireReleased() { if (selected()?.isReleased() != true && !playable(local(episode))) throw BridgeFailure("This episode has not been released yet.") }
 	/** On the series page, the episode the viewer is in the middle of comes first (S18). */
-	private fun resumeEpisode() = if (season < 0 && episode < 0) continueEpisode(localEpisodes) else null
-	private suspend fun target(wholeSeason: Boolean = false, resume: Boolean = false): Pair<Int, Int> {
-		if (episode >= 0) { requireReleased(); return season to episode }
+	private fun resumeEpisode() = continueEpisode(localEpisodes)
+	private suspend fun target(resume: Boolean = false): Pair<Int, Int> {
 		if (resume) resumeEpisode()?.let { return requireNotNull(it.parentIndexNumber) to requireNotNull(it.indexNumber) }
-		val seasons = if (season >= 0) listOf(season) else title.seasonCards.filter { it.number > 0 }.sortedBy { it.number }.map { it.number }
+		val seasons = title.seasonCards.filter { it.number > 0 }.sortedBy { it.number }.map { it.number }
 		val played = localEpisodes.filter { it.userData?.played == true }.mapNotNull { item -> item.parentIndexNumber?.let { s -> item.indexNumber?.let { s to it } } } +
 			prefs.entries("episode-watched/${title.tmdbId}/").filterValues { it == "true" }.keys.mapNotNull { key ->
 				val parts = key.split('/'); val s = parts.getOrNull(2)?.toIntOrNull(); val e = parts.getOrNull(3)?.toIntOrNull()
 				if (s != null && e != null && watched(e, s)) s to e else null
 			}
-		val latest = played.filter { (season < 0 && it.first > 0) || it.first == season }.maxWithOrNull(compareBy({ it.first }, { it.second }))
+		val latest = played.filter { it.first > 0 }.maxWithOrNull(compareBy({ it.first }, { it.second }))
 		for (number in seasons) {
-			if (!wholeSeason && latest != null && number < latest.first) continue
+			if (latest != null && number < latest.first) continue
 			val candidates = loadSeason(number).episodes.filter { it.isReleased() }
-			val first = candidates.firstOrNull { wholeSeason || ((!watched(it.number, number)) && (latest == null || number > latest.first || it.number > latest.second)) }
+			val first = candidates.firstOrNull { ((!watched(it.number, number)) && (latest == null || number > latest.first || it.number > latest.second)) }
 			if (first != null) return number to first.number
 		}
 		throw BridgeFailure("You're caught up. No more released episodes are available yet.")
@@ -291,49 +252,186 @@ class SeriesDetailsFragment : Fragment() {
 			playable(item) -> playEpisode(requireNotNull(item))
 			statusSource != null -> navigation.navigate(Destinations.requests("player", bridgeJson.encodeToString(requireNotNull(statusSource))))
 			activeRequest != null -> navigation.navigate(Destinations.requests("downloads", "$activeRequest:watch"))
-			else -> chooseCatalogFile(title, true, target.first, target.second, skipEpisodes = if (episode >= 0) emptyList() else loadSeason(target.first).episodes.filter { watched(it.number, target.first) }.map { it.number }, findAvailable = episode < 0)
+			else -> chooseCatalogFile(title, true, target.first, target.second, skipEpisodes = loadSeason(target.first).episodes.filter { watched(it.number, target.first) }.map { it.number }, findAvailable = true)
 		}
+	}
+	/** OK on a row: play or resume it when it is in the library, else fetch it to watch. */
+	private fun playRow(s: Int, e: Int) = runTask {
+		val existing = local(e, s)
+		if (playable(existing)) playEpisode(requireNotNull(existing))
+		else { requireReleased(s, e); chooseCatalogFile(title, true, s, e) }
+	}
+	private fun downloadSeason(number: Int) = runTask {
+		val first = loadSeason(number).episodes.firstOrNull { it.isReleased() } ?: throw BridgeFailure("No episodes released yet.")
+		chooseCatalogFile(title, false, number, first.number, findAvailable = true)
 	}
 	/** [localEpisodes] carry no media sources; the player needs the full items, and the next ones for autoplay. */
-	private suspend fun playEpisode(item: BaseItemDto) {
+	private suspend fun playEpisode(item: BaseItemDto, fromStart: Boolean = false, position: Int? = null) {
 		val queue = RequestLibrary(api).episodePlaybackQueue(item, userPreferences[UserPreferences.mediaQueuingEnabled])
 		if (queue.isEmpty()) throw BridgeFailure("This episode cannot be played yet.")
+		// A chosen version plays that version (upstream's Select version)
+		val version = panelItem?.takeIf { it.id == item.id }?.mediaSources?.getOrNull(versionIndex)?.takeIf { versionIndex > 0 }?.id
+		val items = if (version != null) listOf(api.userLibraryApi.getItem(UUID.fromString(version)).content) + queue.drop(1) else queue
 		// Start where the viewer left off, as upstream's details page resumes
 		val preroll = userPreferences[UserPreferences.resumeSubtractDuration].toIntOrNull()?.seconds ?: Duration.ZERO
-		playback.launch(requireContext(), queue, position = resumeStartMs(queue.first(), preroll))
+		playback.launch(requireContext(), items, position = position ?: if (fromStart) 0 else resumeStartMs(items.first(), preroll))
 	}
-	private fun markWatched() = runTask {
-		val entries = details?.episodes.orEmpty().filter { it.isReleased() && (episode < 0 || it.number == episode) }
+	private fun markWatched(s: Int, e: Int? = null) = runTask {
+		val entries = loadSeason(s).episodes.filter { (it.isReleased() || playable(local(it.number, s))) && (e == null || it.number == e) }
 		if (entries.isEmpty()) throw BridgeFailure("No released episodes to mark watched yet.")
-		val played = !entries.all { watched(it.number) }
+		val played = !entries.all { watched(it.number, s) }
 		for (entry in entries) {
-			local(entry.number)?.let { if (played) api.playStateApi.markPlayedItem(itemId = it.id) else api.playStateApi.markUnplayedItem(itemId = it.id) }
-			prefs.write("episode-watched/${title.tmdbId}/$season/${entry.number}", played.toString())
+			local(entry.number, s)?.let { if (played) api.playStateApi.markPlayedItem(itemId = it.id) else api.playStateApi.markUnplayedItem(itemId = it.id) }
+			prefs.write("episode-watched/${title.tmdbId}/$s/${entry.number}", played.toString())
 		}
 		try {
-			if (played) for (entry in entries) local(entry.number)?.let { cleanup.archiveWatchedMedia(it.id) }
-		} finally { refreshLocal(); render() }
+			if (played) for (entry in entries) local(entry.number, s)?.let { cleanup.archiveWatchedMedia(it.id) }
+		} finally { refreshLocal(); afterChange() }
 		Toast.makeText(requireContext(), if (played) "Marked watched · watched episode files cleaned up" else "Marked unwatched", Toast.LENGTH_LONG).show()
 	}
-	private fun cleanWatched(seasonNumber: Int = season) = runTask {
+	private fun cleanWatched(s: Int, e: Int? = null) = runTask {
 		var count = 0
-		for (item in localEpisodes.filter { it.parentIndexNumber == seasonNumber && (seasonNumber != season || episode < 0 || it.indexNumber == episode) && it.userData?.played == true && playable(it) }) {
+		for (item in localEpisodes.filter { it.parentIndexNumber == s && (e == null || it.indexNumber == e) && it.userData?.played == true && playable(it) }) {
 			if (cleanup.archiveWatchedMedia(item.id)) count++
 		}
-		refreshLocal(); render()
+		refreshLocal(); afterChange()
 		Toast.makeText(requireContext(), "$count watched episode files removed · thumbnails kept", Toast.LENGTH_LONG).show()
 	}
+	private suspend fun afterChange() {
+		primaryTarget = runCatching { target(resume = true) }.getOrNull()
+		primaryKind = localPrimaryKind()
+		render()
+		panelFor?.let { (s, e) -> buildPanel(s, e) }
+	}
+
+	// The series page's More: season actions for the selected tab, trailers and delete where they apply
+	private fun openMore() {
+		val s = selectedSeason
+		val entries = seasonCache[s]?.episodes.orEmpty().filter { it.isReleased() }
+		val allWatched = entries.isNotEmpty() && entries.all { watched(it.number, s) }
+		val name = title.seasonCards.firstOrNull { it.number == s }?.name ?: "Season $s"
+		val previous = title.seasonCards.filter { it.number in 1 until s }.maxByOrNull { it.number }
+		val series = localSeries
+		panelFor = null
+		focusRow = MORE_FOCUS
+		sheet = SheetUi(title.title, name, actions = listOfNotNull(
+			PillAction("Download $name") { closeSheet(); downloadSeason(s) },
+			PillAction(if (allWatched) "Mark $name unwatched" else "Mark $name watched & clean up") { closeSheet(); markWatched(s) },
+			PillAction("Clean up watched episodes", name) { closeSheet(); cleanWatched(s) },
+			previous?.let { PillAction("Clean up previous season", it.name) { closeSheet(); cleanWatched(it.number) } },
+			series?.takeIf(::hasTrailers)?.let { item -> PillAction("Play trailers") { closeSheet(); playTrailers(item) } },
+			series?.takeIf { it.canDelete == true }?.let { item -> PillAction("Delete series") { confirmDelete(item, title.title) { navigation.goBack() } } },
+		))
+	}
+
+	private fun openPanel(s: Int, e: Int) {
+		panelFor = s to e
+		versionIndex = 0
+		chapters = false
+		focusRow = e
+		panelItem = null
+		buildPanel(s, e)
+		val item = local(e, s) ?: return
+		viewLifecycleOwner.lifecycleScope.launch {
+			// The full item carries versions, chapters, trailers and the delete right
+			panelItem = try { api.userLibraryApi.getItem(item.id).content } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
+			if (panelFor == s to e) buildPanel(s, e)
+		}
+	}
+
+	/** The episode panel: every action the episode page had, plus upstream's for a library episode (tower A1). */
+	private fun buildPanel(s: Int, e: Int) {
+		val entry = entry(s, e) ?: return
+		val item = local(e, s)
+		val full = panelItem?.takeIf { it.id == item?.id }
+		val minutes = item?.let(::episodeMinutesLeft)
+		val watchedNow = watched(e, s)
+		val heading = "S$s E$e · ${entry.name}"
+		if (chapters && full != null) {
+			sheet = SheetUi(heading, "Chapters", actions = full.chapters.orEmpty().map { chapter ->
+				val ms = (chapter.startPositionTicks / 10_000).toInt()
+				PillAction(chapter.name ?: "Chapter", formatTime(ms)) { closeSheet(); runTask { playEpisode(requireNotNull(item), position = ms) } }
+			})
+			return
+		}
+		val versions = full?.mediaSources.orEmpty()
+		sheet = SheetUi(
+			title = heading,
+			info = listOfNotNull(entry.airDate, entry.runtimeMinutes?.let { "$it min" }, episodeStateLabel(episodeState(watchedNow, minutes, false, playable(item), entry.isReleased()), minutes, entry.airDate)).joinToString(" · "),
+			overview = entry.overview,
+			cast = title.people.take(8).takeIf { it.isNotEmpty() }?.joinToString(", ") { if (it.role.isNotBlank()) "${it.name} (${it.role})" else it.name },
+			actions = listOfNotNull(
+				when {
+					playable(item) && minutes != null -> PillAction("Resume", "$minutes min left") { closeSheet(); playRow(s, e) }
+					playable(item) -> PillAction("Play") { closeSheet(); playRow(s, e) }
+					entry.isReleased() -> PillAction("Download & watch") { closeSheet(); playRow(s, e) }
+					else -> null
+				},
+				if (playable(item) && minutes != null) PillAction("Play from start") { closeSheet(); runTask { playEpisode(requireNotNull(item), fromStart = true) } } else null,
+				if (playable(item) && versions.size > 1) PillAction("Version", versions.getOrNull(versionIndex)?.name) { versionIndex = (versionIndex + 1) % versions.size; buildPanel(s, e) } else null,
+				if (playable(item) && full?.chapters.orEmpty().isNotEmpty()) PillAction("Chapters", "${full?.chapters?.size}") { chapters = true; buildPanel(s, e) } else null,
+				full?.takeIf(::hasTrailers)?.let { PillAction("Play trailer") { closeSheet(); playTrailers(it) } },
+				if (entry.isReleased() && !playable(item)) PillAction("Download this episode") { closeSheet(); runTask { chooseCatalogFile(title, false, s, e, single = true) } } else null,
+				if (entry.isReleased()) PillAction("Download from here") { closeSheet(); runTask { chooseCatalogFile(title, false, s, e) } } else null,
+				if (entry.isReleased() || item != null) PillAction(if (watchedNow) "Mark unwatched" else "Mark watched & clean up") { markWatched(s, e) } else null,
+				if (item?.userData?.played == true && playable(item)) PillAction("Clean up this episode") { cleanWatched(s, e) } else null,
+				item?.let { local -> PillAction(if (local.userData?.isFavorite == true) "Remove from favourites" else "Add to favourites") { toggleFavorite(local) } },
+				item?.let { local -> PillAction("Find subtitles") { closeSheet(); navigation.navigate(Destinations.requests("library-subtitles", local.id.toString())) } },
+				full?.takeIf { it.canDelete == true }?.let { PillAction("Delete") { confirmDelete(it, heading) { closeSheet() } } },
+			),
+		)
+	}
+
+	private fun closeSheet() {
+		if (chapters && panelFor != null) { chapters = false; panelFor?.let { (s, e) -> buildPanel(s, e) }; return }
+		sheet = null
+		panelFor = null
+		panelItem = null
+	}
+
+	private fun toggleFavorite(item: BaseItemDto) = runTask {
+		if (item.userData?.isFavorite == true) api.userLibraryApi.unmarkFavoriteItem(itemId = item.id) else api.userLibraryApi.markFavoriteItem(itemId = item.id)
+		refreshLocal(); afterChange()
+	}
+
+	private fun hasTrailers(item: BaseItemDto) = (item.localTrailerCount ?: 0) > 0 || item.remoteTrailers.orEmpty().isNotEmpty()
+
+	/** Upstream's Play trailers: a local trailer in the player, else the remote one in its app. */
+	private fun playTrailers(item: BaseItemDto) = runTask {
+		if ((item.localTrailerCount ?: 0) > 0) {
+			val trailers = api.userLibraryApi.getLocalTrailers(item.id).content
+			playback.launch(requireContext(), trailers)
+		} else try {
+			TrailerUtils.getExternalTrailerIntent(requireContext(), item)?.let(::startActivity)
+		} catch (_: ActivityNotFoundException) {
+			throw BridgeFailure(getString(R.string.no_player_message))
+		}
+	}
+
+	/** Upstream's Delete, with its confirmation. */
+	private fun confirmDelete(item: BaseItemDto, name: String, after: () -> Unit) {
+		AlertDialog.Builder(requireContext())
+			.setTitle("Delete $name?")
+			.setMessage(R.string.item_delete_confirm_message)
+			.setNegativeButton(R.string.lbl_no, null)
+			.setPositiveButton(R.string.lbl_delete) { _, _ ->
+				runTask {
+					api.libraryApi.deleteItem(item.id)
+					Toast.makeText(requireContext(), getString(R.string.item_deleted, name), Toast.LENGTH_LONG).show()
+					after()
+					runCatching { refreshLocal(); afterChange() }
+				}
+			}
+			.show()
+	}
+
 	private suspend fun updateStatus() {
 		val before = localEpisodes.map { Triple(it.id, playable(it), it.userData?.played) }
 		refreshLocal()
-		if (before != localEpisodes.map { Triple(it.id, playable(it), it.userData?.played) }) {
-			val position = rows.selectedPosition
-			render()
-			rows.setSelectedPosition(position.coerceAtLeast(0))
-		}
+		val changed = before != localEpisodes.map { Triple(it.id, playable(it), it.userData?.played) }
 		val target = runCatching { target(resume = true) }.getOrNull()
+		primaryTarget = target
 		val owned = target?.let { local(it.second, it.first) }
-		val resume = resumeEpisode()?.takeIf { it.id == owned?.id }
 		val saved = prefs.read("latest-request")?.takeIf { id -> prefs.read("title/$id")?.let { bridgeJson.decodeFromString<CatalogTitle>(it).identity == title.identity } == true }
 		val savedStatus = saved?.let { client.post<DownloadStatus>("download/session", buildJsonObject { put("request_id", it) }) }?.takeIf { target != null && it.season == target.first && it.episode == target.second }
 		val transfers = client.get<DownloadQueue>("downloads").transfers
@@ -344,8 +442,7 @@ class SeriesDetailsFragment : Fragment() {
 			transfer?.takeIf { it.canWatch && it.playbackId != null }?.watchSource()?.copy(tmdbId = title.tmdbId),
 		)
 		statusSource = episodePlayback(target, sources)
-		val state = when {
-			episode >= 0 && selected()?.isReleased() != true && !playable(owned) -> "Upcoming · ${selected()?.airDate ?: "release date to be announced"}"
+		statusText = when {
 			playable(owned) -> "Ready to play · in your library"
 			statusSource != null -> "Ready to play"
 			activeRequest != null && transfer == null -> "Queued · waiting for episode"
@@ -353,57 +450,34 @@ class SeriesDetailsFragment : Fragment() {
 			target == null -> "You're caught up"
 			else -> "Not downloaded · S${target.first} E${target.second}"
 		}
-		presenter.viewHolder?.setInfoValue1(state)
-		playButton?.setLabel(when { resume != null && playable(owned) -> resumeLabel(resume); playable(owned) -> "Play"; statusSource != null -> "Watch now"; activeRequest != null || transfer != null -> "Watch when ready"; else -> "Download & watch" })
+		primaryKind = localPrimaryKind()
+		render()
+		if (changed) panelFor?.let { (s, e) -> if (!chapters) buildPanel(s, e) }
 	}
-	private fun open(s: Int, e: Int = -1) { navigation.navigate(Destinations.seriesDetails(bridgeJson.encodeToString(title.copy(people = emptyList(), recommendations = emptyList())), season = s, episode = e)) }
-	private fun button(icon: Int, label: String, action: () -> Unit) = TextUnderButton.create(requireContext(), icon, 40.dp(requireContext()), 2, label) { if (!busy) action() }
+
 	private fun runTask(block: suspend () -> Unit) { if (busy) return; viewLifecycleOwner.lifecycleScope.launch {
 		busy = true
 		try { block() } catch (error: CancellationException) { throw error } catch (error: Exception) { Toast.makeText(requireContext(), error.message ?: "Could not load series", Toast.LENGTH_LONG).show() } finally { busy = false }
 	} }
 }
 
+/** [SeriesPage]'s focus after More closes: the More pill. */
+internal const val MORE_FOCUS = -2
+
+private fun formatTime(ms: Int): String {
+	val total = ms / 1000
+	val h = total / 3600; val m = total % 3600 / 60; val s = total % 60
+	return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%d:%02d", m, s)
+}
+
 internal fun CatalogEpisode.isReleased(today: LocalDate = LocalDate.now()): Boolean = airDate?.let { runCatching { !LocalDate.parse(it).isAfter(today) }.getOrDefault(false) } ?: false
 private suspend fun <K, V> MutableMap<K, V>.getOrPutSuspend(key: K, value: suspend () -> V): V = this[key] ?: value().also { this[key] = it }
-
-private class SeasonCard(val series: CatalogTitle, val season: CatalogSeason, available: Boolean) : BaseItemDtoBaseRowItem(
-	BaseItemDto(id = UUID.nameUUIDFromBytes("${series.identity}/season/${season.number}".toByteArray()), name = season.name, type = BaseItemKind.SEASON, productionYear = season.airDate?.take(4)?.toIntOrNull()),
-) {
-	override val isUnavailable = !available
-	override fun getSubText(context: Context) = listOfNotNull(season.airDate?.take(4), "${season.episodeCount} episodes").joinToString(" · ")
-	override fun getImage(imageType: RowImageType) = seriesImage(itemId!!, season.posterUrl ?: series.posterUrl, 2f / 3f)
-}
-private class EpisodeCard(
-	val series: CatalogTitle, val season: Int, val episode: CatalogEpisode, available: Boolean, played: Boolean, val next: Boolean = false, local: BaseItemDto? = null,
-) : BaseItemDtoBaseRowItem(
-	// The library item's user data draws the card's watched mark and progress bar
-	BaseItemDto(id = UUID.nameUUIDFromBytes("${series.identity}/$season/${episode.number}".toByteArray()), name = "${episode.number}. ${episode.name}", type = BaseItemKind.EPISODE,
-		mediaType = local?.mediaType ?: org.jellyfin.sdk.model.api.MediaType.UNKNOWN, userData = local?.userData),
-) {
-	override val isUnavailable = !available
-	override val isPlayed = played
-	private val minutesLeft = local?.let { episodeMinutesLeft(it) }
-	override fun getCardName(context: Context) = if (next) "S$season E${episode.number} · ${episode.name}" else "${episode.number}. ${episode.name}"
-	override fun getSubText(context: Context) = listOfNotNull(episode.airDate, when {
-		isPlayed -> "Watched"
-		minutesLeft != null -> "In progress · $minutesLeft min left"
-		!episode.isReleased() -> "Upcoming"
-		!isUnavailable -> "Ready to play"
-		else -> "Not downloaded"
-	}).joinToString(" · ")
-	override fun getImage(imageType: RowImageType) = seriesImage(itemId!!, episode.stillUrl ?: series.backdropUrl ?: series.posterUrl, 16f / 9f)
-}
-private fun seriesImage(id: UUID, url: String?, ratio: Float) = url?.let { JellyfinImage(id, JellyfinImageSource.ITEM, ImageType.PRIMARY, "", null, ratio, null, externalUrl = it) }
 
 /** The series page's continue episode: the most recently played episode watched part way, or null when none is. */
 internal fun continueEpisode(episodes: List<BaseItemDto>): BaseItemDto? = episodes
 	.filter { it.parentIndexNumber != null && it.indexNumber != null && episodeMinutesLeft(it) != null }
 	.sortedByDescending { it.userData?.lastPlayedDate }
 	.firstOrNull()
-
-/** The series button's label for the continue episode. */
-internal fun resumeLabel(item: BaseItemDto) = "Resume S${item.parentIndexNumber}E${item.indexNumber} · ${episodeMinutesLeft(item)} min left"
 
 /** Minutes left of an episode watched part way, or null when it is not in progress. */
 internal fun episodeMinutesLeft(item: BaseItemDto): Long? {

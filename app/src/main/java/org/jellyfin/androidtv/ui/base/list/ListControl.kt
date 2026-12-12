@@ -17,6 +17,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.LocalShapes
+import org.jellyfin.androidtv.ui.base.MarqueeColors
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.dp
 
 object ListControlDefaults {
 	@ReadOnlyComposable
@@ -59,6 +62,8 @@ fun ListControl(
 		modifier = modifier
 			.fillMaxWidth()
 			.background(backgroundColor, LocalShapes.current.large)
+			// The theme's focus treatment for rows: the white ring, as on cards
+			.then(listFocusRing(focused || pressed, enabled)?.let { Modifier.border(2.dp, it, LocalShapes.current.large) } ?: Modifier)
 			.clip(LocalShapes.current.large)
 			.alpha(if (enabled) 1f else 0.4f),
 	) {
@@ -74,3 +79,6 @@ fun ListControl(
 		)
 	}
 }
+
+/** The focused row's ring, the theme's focus treatment for rows: null when the row is not focused. */
+fun listFocusRing(focused: Boolean, enabled: Boolean = true): Color? = MarqueeColors.Text.takeIf { focused && enabled }
